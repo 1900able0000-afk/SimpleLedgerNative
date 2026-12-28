@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SimpleLedgerNative" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/ic_bg_neutral_light</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_neutral_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_teal</item>
+    </style>
+    <style name="Theme.SimpleLedgerNative.Teal" parent="Theme.SimpleLedgerNative">
+        <item name="android:windowBackground">@color/ic_bg_teal</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_teal</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_teal</item>
+    </style>
+    <style name="Theme.SimpleLedgerNative.Blue" parent="Theme.SimpleLedgerNative">
+        <item name="android:windowBackground">@color/ic_bg_blue</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_blue</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blue</item>
+    </style>
+    <style name="Theme.SimpleLedgerNative.Rose" parent="Theme.SimpleLedgerNative">
+        <item name="android:windowBackground">@color/ic_bg_rose</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_rose</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_rose</item>
+    </style>
+    <style name="Theme.SimpleLedgerNative.Amber" parent="Theme.SimpleLedgerNative">
+        <item name="android:windowBackground">@color/ic_bg_amber</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_amber</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_amber</item>
+    </style>
+    <style name="Theme.SimpleLedgerNative.Violet" parent="Theme.SimpleLedgerNative">
+        <item name="android:windowBackground">@color/ic_bg_violet</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_violet</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_violet</item>
+    </style>
+    <style name="Theme.SimpleLedgerNative.Black" parent="Theme.SimpleLedgerNative">
+        <item name="android:windowBackground">@color/ic_bg_black</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_black</item>
+    </style>
+    <style name="Theme.SimpleLedgerNative.Mint" parent="Theme.SimpleLedgerNative">
+        <item name="android:windowBackground">@color/ic_bg_mint</item>
+        <item name="android:windowSplashScreenBackground">@color/ic_bg_mint</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_mint</item>
+    </style>
+</resources>

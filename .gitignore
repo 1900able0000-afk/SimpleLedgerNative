@@ -1,0 +1,21 @@
+# 签名密钥与本地密码配置，绝不入库
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.pem
+
+# 打包产物与旧版本压缩包
+*.zip
+*.apk
+*.aab
+
+# Android / Gradle 构建产物
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
