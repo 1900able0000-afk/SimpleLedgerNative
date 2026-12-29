@@ -3,6 +3,7 @@ package com.beestudent.ledger
 import android.app.TimePickerDialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
@@ -405,11 +406,12 @@ fun QuickSetupSheet(
                         "跳过",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = c.textSecondary,
+                        color = Color.White,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
+                            .background(Color.Black.copy(alpha = if (c.isDark) 0.28f else 0.22f))
                             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
 
@@ -2079,15 +2081,27 @@ fun SpotlightGuideOverlay(
         )
     }
     var stepIdx by remember { mutableIntStateOf(0) }
+    var lastPage by remember { mutableStateOf(steps[0].page) }
+    var guideVisible by remember { mutableStateOf(true) }
     val step = steps[stepIdx]
 
-    LaunchedEffect(step.key) {
-        onSwitchTab(step.page)
-        if (step.key == "donut") {
-            onScrollStats(0)
-        } else if (step.key == "ranks") {
-            delay(80)
-            onScrollStats(1)
+    LaunchedEffect(stepIdx) {
+        val pageChanged = step.page != lastPage
+        if (pageChanged) {
+            guideVisible = false
+            onSwitchTab(step.page)
+            if (step.key == "donut") onScrollStats(0)
+            lastPage = step.page
+            delay(620)
+            guideVisible = true
+        } else {
+            onSwitchTab(step.page)
+            if (step.key == "donut") {
+                onScrollStats(0)
+            } else if (step.key == "ranks") {
+                delay(80)
+                onScrollStats(1)
+            }
         }
     }
 
@@ -2099,10 +2113,16 @@ fun SpotlightGuideOverlay(
     val badgeBg = if (c.isDark) c.brand.p500.copy(alpha = 0.28f) else lerp(c.brand.p600, Color.White, 0.84f)
     val badgeFg = if (c.isDark) Color(0xFFCFE1FF) else c.brand.p800
 
+    val guideAlpha by animateFloatAsState(
+        targetValue = if (guideVisible) 1f else 0f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "guideAlpha"
+    )
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* consume taps */ }
+            .graphicsLayer { alpha = guideAlpha }
+            .clickable(enabled = guideVisible, interactionSource = remember { MutableInteractionSource() }, indication = null) { /* consume taps */ }
     ) {
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()

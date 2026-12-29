@@ -19,6 +19,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,6 +48,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material.icons.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.*
@@ -70,6 +74,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.positionInParent
@@ -585,20 +590,21 @@ fun SimpleLedgerApp(
     }
 
     BackHandler(
-        enabled = showTxSheet || showCustomCatSheet || actionTargetTx != null || statsDetailTitle != null || activeTab != "home"
+        enabled = showTxSheet || showCustomCatSheet || actionTargetTx != null || statsDetailTitle != null || showCalendarSheet || activeTab != "home"
     ) {
         when {
-            statsDetailTitle != null -> {
-                statsDetailTitle = null
-                statsDetailItems = emptyList()
-            }
-            actionTargetTx != null -> actionTargetTx = null
-            showCustomCatSheet -> showCustomCatSheet = false
             showTxSheet -> {
                 showTxSheet = false
                 editingTx = null
                 ocrPrefill = null
             }
+            actionTargetTx != null -> actionTargetTx = null
+            showCustomCatSheet -> showCustomCatSheet = false
+            statsDetailTitle != null -> {
+                statsDetailTitle = null
+                statsDetailItems = emptyList()
+            }
+            showCalendarSheet -> showCalendarSheet = false
             activeTab != "home" -> activeTab = "home"
         }
     }
@@ -1047,22 +1053,44 @@ fun SimpleLedgerApp(
                         // Search + OCR row
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    placeholder = { Text("搜索备注、分类或方式...", fontSize = 12.sp) },
-                                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                                    trailingIcon = {
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = c.cardBg,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                            if (searchQuery.isEmpty()) {
+                                                Text("搜索备注、分类或方式", fontSize = 12.5.sp, color = c.textSecondary)
+                                            }
+                                            androidx.compose.foundation.text.BasicTextField(
+                                                value = searchQuery,
+                                                onValueChange = { searchQuery = it },
+                                                singleLine = true,
+                                                textStyle = androidx.compose.ui.text.TextStyle(
+                                                    color = c.textPrimary,
+                                                    fontSize = 12.5.sp
+                                                ),
+                                                cursorBrush = androidx.compose.ui.graphics.SolidColor(c.brand.p500),
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
                                         if (searchQuery.isNotEmpty()) {
-                                            IconButton(onClick = { searchQuery = "" }) {
-                                                Icon(Icons.Outlined.Close, contentDescription = "清除", modifier = Modifier.size(16.dp))
+                                            IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(26.dp)) {
+                                                Icon(Icons.Outlined.Close, contentDescription = "清除", tint = c.textSecondary, modifier = Modifier.size(16.dp))
                                             }
                                         }
-                                    },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(16.dp),
-                                    modifier = Modifier.weight(1f)
-                                )
+                                    }
+                                }
                                 Surface(
                                     onClick = {
                                         onLaunchOcrPicker { uri ->
@@ -1090,18 +1118,13 @@ fun SimpleLedgerApp(
                                     shape = RoundedCornerShape(16.dp),
                                     color = c.cardBg,
                                     modifier = Modifier
-                                        .height(52.dp)
+                                        .size(48.dp)
                                         .onGloballyPositioned { coords ->
                                             onGuideTarget("ocr", coords)
                                         }
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(Icons.Outlined.ImageSearch, contentDescription = null, tint = c.brand.p600, modifier = Modifier.size(18.dp))
-                                        Text("导图", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.ImageSearch, contentDescription = "导入截图识图", tint = c.brand.p500, modifier = Modifier.size(20.dp))
                                     }
                                 }
                             }
@@ -1110,7 +1133,7 @@ fun SimpleLedgerApp(
                         // Filter pills
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("all" to "全部", "expense" to "仅支出", "income" to "仅收入").forEach { (k, label) ->
+                                listOf("all" to "全部", "expense" to "支出", "income" to "收入").forEach { (k, label) ->
                                     val active = typeFilter == k
                                     Surface(
                                         onClick = { typeFilter = k },
@@ -1134,13 +1157,14 @@ fun SimpleLedgerApp(
                             item {
                                 Surface(shape = RoundedCornerShape(24.dp), color = c.cardBg, modifier = Modifier.fillMaxWidth()) {
                                     Column(
-                                        modifier = Modifier.padding(vertical = 42.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 44.dp, horizontal = 20.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(Icons.Outlined.ReceiptLong, contentDescription = null, tint = c.textSecondary.copy(alpha = 0.45f), modifier = Modifier.size(40.dp))
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text("暂无账单记录", fontSize = 14.sp, color = c.textSecondary)
-                                        Text("点底部「+」记一笔或点「导图」识别截图", fontSize = 11.sp, color = c.textSecondary.copy(alpha = 0.7f))
+                                        Text("还没有账单记录", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.textPrimary)
+                                        Text("点击下方「+」记下第一笔", fontSize = 12.sp, color = c.textSecondary)
                                     }
                                 }
                             }
@@ -1233,11 +1257,13 @@ fun SimpleLedgerApp(
                                                     val rowScope = rememberCoroutineScope()
                                                     val currentTxId by rememberUpdatedState(tx.id)
                                                     val currentState by rememberUpdatedState(state)
+                                                    val currentDaySize by rememberUpdatedState(dayItems.size)
+                                                    val currentIdx by rememberUpdatedState(idx)
                                                     val dismissState = rememberSwipeToDismissBoxState(
                                                         confirmValueChange = { valNext ->
                                                             if (valNext == SwipeToDismissBoxValue.EndToStart && !isTearing && !isDaySlidingOut) {
-                                                                if (dayItems.size == 1) {
-                                                                    val isFirstDay = idx == 0
+                                                                if (currentDaySize == 1) {
+                                                                    val isFirstDay = currentIdx == 0
                                                                     isDaySlidingOut = true
                                                                     if (isFirstDay) collapsingFirstDay = true
                                                                     rowScope.launch {
@@ -1734,7 +1760,7 @@ fun SimpleLedgerApp(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    NavTabItem("明细", Icons.Outlined.ReceiptLong, Icons.Filled.ReceiptLong, activeTab == "home") { activeTab = "home" }
+                                    NavTabItem("明细", Icons.Outlined.Article, Icons.Filled.Article, activeTab == "home") { activeTab = "home" }
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -1756,7 +1782,23 @@ fun SimpleLedgerApp(
                     ) {
                         Spacer(modifier = Modifier.weight(1f))
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
-                            // Soft theme-colored ambient glow behind the borderless '+' button
+                            // Soft theme-colored ambient glow + subtle breathing pulse when ledger is empty
+                            val showFirstBillPulse = state.transactions.isEmpty()
+                            val pulseScale = if (showFirstBillPulse) {
+                                val inf = rememberInfiniteTransition(label = "fabPulse")
+                                inf.animateFloat(
+                                    initialValue = 0.92f,
+                                    targetValue = 1.38f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1600, easing = FastOutSlowInEasing),
+                                        repeatMode = RepeatMode.Restart
+                                    ),
+                                    label = "fabPulseScale"
+                                ).value
+                            } else 1f
+                            val pulseAlpha = if (showFirstBillPulse) {
+                                (1f - ((pulseScale - 0.92f) / 0.46f)).coerceIn(0f, 1f) * 0.65f
+                            } else 0f
                             Canvas(
                                 modifier = Modifier
                                     .size(76.dp)
@@ -1771,6 +1813,21 @@ fun SimpleLedgerApp(
                                         radius = size.minDimension / 2f
                                     )
                                 )
+                                if (showFirstBillPulse && pulseAlpha > 0.01f) {
+                                    drawRoundRect(
+                                        color = c.brand.p500.copy(alpha = pulseAlpha),
+                                        topLeft = Offset(
+                                            (size.width - 54.dp.toPx() * pulseScale) / 2f,
+                                            (size.height - 54.dp.toPx() * pulseScale) / 2f
+                                        ),
+                                        size = androidx.compose.ui.geometry.Size(
+                                            54.dp.toPx() * pulseScale,
+                                            54.dp.toPx() * pulseScale
+                                        ),
+                                        cornerRadius = CornerRadius(19.dp.toPx() * pulseScale, 19.dp.toPx() * pulseScale),
+                                        style = Stroke(width = 2.dp.toPx())
+                                    )
+                                }
                             }
                             Surface(
                                 onClick = {
@@ -2128,9 +2185,13 @@ fun SettingsScreen(
             settingsScroll.animateScrollTo((budgetSectionY - 24).coerceAtLeast(0))
         }
     }
+    val focusManager = LocalFocusManager.current
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                focusManager.clearFocus()
+            }
             .verticalScroll(settingsScroll)
             .padding(start = 16.dp, end = 16.dp, top = topContentPadding + 10.dp, bottom = 118.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -2178,7 +2239,7 @@ fun SettingsScreen(
                         icon = Icons.Outlined.Category,
                         color = Color(0xFFC98A54),
                         title = "分类与学习规则",
-                        subtitle = "管理自定义/手绘图标分类与智能归类词库"
+                        subtitle = ""
                     )
                     Row(
                         modifier = Modifier
@@ -2262,7 +2323,7 @@ fun SettingsScreen(
                         icon = Icons.Outlined.AccountBalanceWallet,
                         color = Color(0xFF5A8569),
                         title = "预算与结余结转",
-                        subtitle = "管理月预算、多阶段发放与上月结余滚存"
+                        subtitle = ""
                     )
                     SegmentedPills(
                         options = listOf("monthly" to "固定月预算", "staged" to "分段发放"),
@@ -2308,18 +2369,38 @@ fun SettingsScreen(
                                             Text("${stage.startDay}日", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                                             Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(15.dp))
                                         }
-                                        MaterialTheme(colorScheme = MaterialTheme.colorScheme, shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(16.dp))) {
-                                        DropdownMenu(expanded = openStart, onDismissRequest = { openStart = false }, modifier = Modifier.heightIn(max = 260.dp).background(c.cardBg)) {
-                                            (1..31).forEach { d ->
-                                                DropdownMenuItem(
-                                                    text = { Text("${d}日", fontSize = 13.sp, fontWeight = if (d == stage.startDay) FontWeight.Bold else FontWeight.Normal, color = c.textPrimary) },
-                                                    onClick = {
-                                                        stageDrafts = stageDrafts.toMutableList().apply { this[idx] = stage.copy(startDay = d, label = "${d}-${stage.endDay}号") }
-                                                        openStart = false
+                                        if (openStart) {
+                                            val startListState = rememberLazyListState(initialFirstVisibleItemIndex = (stage.startDay - 3).coerceAtLeast(0))
+                                            AlertDialog(
+                                                onDismissRequest = { openStart = false },
+                                                containerColor = c.cardBg,
+                                                title = { Text("选择开始日期", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.textPrimary) },
+                                                text = {
+                                                    LazyColumn(state = startListState, modifier = Modifier.heightIn(max = 280.dp)) {
+                                                        items(31) { i ->
+                                                            val d = i + 1
+                                                            val sel = d == stage.startDay
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .background(if (sel) c.brand.p500.copy(alpha = if (c.isDark) 0.24f else 0.14f) else Color.Transparent)
+                                                                    .clickable {
+                                                                        stageDrafts = stageDrafts.toMutableList().apply { this[idx] = stage.copy(startDay = d, label = "${d}-${stage.endDay}号") }
+                                                                        openStart = false
+                                                                    }
+                                                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Text("${d}日", fontSize = 14.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) c.brand.p500 else c.textPrimary)
+                                                                if (sel) Icon(Icons.Outlined.Check, contentDescription = null, tint = c.brand.p500, modifier = Modifier.size(16.dp))
+                                                            }
+                                                        }
                                                     }
-                                                )
-                                            }
-                                        }
+                                                },
+                                                confirmButton = {}
+                                            )
                                         }
                                     }
                                     Text("—", color = c.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -2338,18 +2419,38 @@ fun SettingsScreen(
                                             Text("${stage.endDay}日", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                                             Icon(Icons.Outlined.KeyboardArrowDown, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(15.dp))
                                         }
-                                        MaterialTheme(colorScheme = MaterialTheme.colorScheme, shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(16.dp))) {
-                                        DropdownMenu(expanded = openEnd, onDismissRequest = { openEnd = false }, modifier = Modifier.heightIn(max = 260.dp).background(c.cardBg)) {
-                                            (1..31).forEach { d ->
-                                                DropdownMenuItem(
-                                                    text = { Text("${d}日", fontSize = 13.sp, fontWeight = if (d == stage.endDay) FontWeight.Bold else FontWeight.Normal, color = c.textPrimary) },
-                                                    onClick = {
-                                                        stageDrafts = stageDrafts.toMutableList().apply { this[idx] = stage.copy(endDay = d, label = "${stage.startDay}-${d}号") }
-                                                        openEnd = false
+                                        if (openEnd) {
+                                            val endListState = rememberLazyListState(initialFirstVisibleItemIndex = (stage.endDay - 3).coerceAtLeast(0))
+                                            AlertDialog(
+                                                onDismissRequest = { openEnd = false },
+                                                containerColor = c.cardBg,
+                                                title = { Text("选择结束日期", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.textPrimary) },
+                                                text = {
+                                                    LazyColumn(state = endListState, modifier = Modifier.heightIn(max = 280.dp)) {
+                                                        items(31) { i ->
+                                                            val d = i + 1
+                                                            val sel = d == stage.endDay
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .fillMaxWidth()
+                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                    .background(if (sel) c.brand.p500.copy(alpha = if (c.isDark) 0.24f else 0.14f) else Color.Transparent)
+                                                                    .clickable {
+                                                                        stageDrafts = stageDrafts.toMutableList().apply { this[idx] = stage.copy(endDay = d, label = "${stage.startDay}-${d}号") }
+                                                                        openEnd = false
+                                                                    }
+                                                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Text("${d}日", fontSize = 14.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) c.brand.p500 else c.textPrimary)
+                                                                if (sel) Icon(Icons.Outlined.Check, contentDescription = null, tint = c.brand.p500, modifier = Modifier.size(16.dp))
+                                                            }
+                                                        }
                                                     }
-                                                )
-                                            }
-                                        }
+                                                },
+                                                confirmButton = {}
+                                            )
                                         }
                                     }
                                     Row(
@@ -2474,7 +2575,7 @@ fun SettingsScreen(
                                 icon = Icons.Outlined.NotificationsNone,
                                 color = Color(0xFF5C9B95),
                                 title = "每日记账提醒",
-                                subtitle = "纯本地定时通知，零联网不打扰"
+                                subtitle = ""
                             )
                         }
                         Switch(
@@ -2535,7 +2636,7 @@ fun SettingsScreen(
                         icon = Icons.Outlined.ImportExport,
                         color = Color(0xFF5A80B8),
                         title = "账单导入与备份",
-                        subtitle = "微信/支付宝账单 · Excel 与 JSON 备份"
+                        subtitle = ""
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onImportCsv() }.padding(horizontal = 6.dp, vertical = 10.dp),
@@ -2544,7 +2645,6 @@ fun SettingsScreen(
                     ) {
                         Column {
                             Text("导入微信 / 支付宝账单 (XLSX / CSV)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                            Text("自动去重并按学习规则智能分类", fontSize = 11.sp, color = c.textSecondary)
                         }
                         Icon(Icons.Outlined.FileOpen, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
                     }
@@ -2603,7 +2703,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "简易账本 正式版 v1.4.6",
+                    "简易账本 正式版 v1.4.7",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textSecondary,
@@ -2650,6 +2750,15 @@ fun SettingsScreen(
 
     if (showChangelog) {
         val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.4.7 · 2026-12-29" to listOf(
+                "修复多条账单删除最后一条时无整日滑出折叠动画的闭包旧值 Bug",
+                "新用户默认干净空账本，空状态改为极简两行文字搭配底部「+」柔和呼吸光环",
+                "深色模式底色回归纯中性深炭灰（0% 染色），消除粉/橙主题的“纱布感”",
+                "底栏「明细」图标换为 Article；搜索框改为无描边柔和样式，导图按钮精简为纯图标；筛选简化为「全部 / 支出 / 收入」",
+                "分段预算日期选择器自动滚动并高亮当前选中日；预算输入框点击空白处自动失焦",
+                "修复日历弹窗内编辑单条后边缘返回直接退回主界面的问题；聚光灯第 3→4 步增加 0.6s 页面展示间隔",
+                "提亮开始菜单右上角「跳过」按钮并清理设置页 5 处多余副标题"
+            ),
             "正式版 v1.4.6 · 2026-12-29" to listOf(
                 "启动过渡改为去光晕版柔和呼吸溶散，自动适配 7 套主题与深浅色",
                 "顶栏背景遮罩改为随滚动平滑淡入，彻底消除顶部主题光晕断层",
@@ -2769,7 +2878,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(if (idx == 0) c.brand.p500.copy(alpha = 0.08f) else c.subtleBg)
+                                .background(if (idx == 0) c.brand.p500.copy(alpha = if (c.isDark) 0.16f else 0.09f) else c.subtleBg)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {

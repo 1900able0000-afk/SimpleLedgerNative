@@ -30,8 +30,8 @@ class LedgerStore(context: Context) {
     fun load(): LedgerState {
         if (!file.exists()) {
             return LedgerState(
-                transactions = buildSampleTransactions(),
-                isSample = true,
+                transactions = emptyList(),
+                isSample = false,
                 welcomed = false
             )
         }

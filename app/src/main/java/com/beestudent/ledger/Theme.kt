@@ -83,18 +83,18 @@ fun SimpleLedgerTheme(
     }
     val brand = getPalette(themeColorKey)
     val customColors = if (isDark) {
-        // Neutral obsidian lifted slightly + subtle Morandi theme tint so warm themes never clash with cold blue
-        val pageTint = lerp(Color(0xFF18171A), brand.p800, 0.22f)
-        val cardTint = lerp(Color(0xFF232226), brand.p800, 0.22f)
-        val subtleTint = lerp(Color(0xFF2E2D32), brand.p700, 0.22f)
+        // Pure neutral dark charcoal surfaces (0% theme tint — zero pink/amber gauze veil!)
+        val pageTint = Color(0xFF141416)
+        val cardTint = Color(0xFF1E1E22)
+        val subtleTint = Color(0xFF2A2A30)
         LedgerColors(
             isDark = true,
             brand = brand,
             pageBg = pageTint,
             cardBg = cardTint,
             subtleBg = subtleTint,
-            textPrimary = Color(0xFFF6F4F5),
-            textSecondary = lerp(Color(0xFFB3AEB2), brand.p500, 0.14f),
+            textPrimary = Color(0xFFF4F4F6),
+            textSecondary = Color(0xFFA0A0A8),
             divider = Color.White.copy(alpha = 0.09f),
             dashedLine = Color.White.copy(alpha = 0.18f),
             incomeGreen = Color(0xFF34D399),
