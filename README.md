@@ -107,7 +107,7 @@ gradle assembleDebug --no-daemon
 
 ## 致谢
 
-本项目由作者主导设计、测试与维护；开发过程中使用 Gemini 与 WorkBuddy（腾讯混元 Hy）辅助编写代码、排查问题与整理开源配置。
+本项目由作者主导设计与测试；开发过程中使用 Gemini 与 WorkBuddy（腾讯混元 Hy）辅助编写代码、排查问题与整理开源配置。
 
 ## 许可证
 
