@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -47,6 +49,27 @@ jobs:
           name: SimpleLedger-Release-APK
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: env.KEYSTORE_BASE64 != '' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts | head -1)
+          TAG="v${VERSION}"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          cp "$APK" "SimpleLedger-${TAG}.apk"
+          awk '/^## /{if(seen)exit; seen=1; next} seen{print}' CHANGELOG.md > "$RUNNER_TEMP/changelog-section.md"
+          {
+            cat "$RUNNER_TEMP/changelog-section.md"
+            printf '\n## 安装说明\n\n请直接**覆盖安装**，不要卸载旧版，账本数据会原样保留。\n'
+          } > "$RUNNER_TEMP/release-notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+            gh release upload "$TAG" "SimpleLedger-${TAG}.apk" --clobber
+          else
+            gh release create "$TAG" "SimpleLedger-${TAG}.apk" --title "$TAG" --notes-file "$RUNNER_TEMP/release-notes.md"
+          fi
 
       - name: Build Debug APK
         if: env.KEYSTORE_BASE64 == ''
