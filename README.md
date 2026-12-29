@@ -52,7 +52,7 @@ gradle assembleDebug --no-daemon
 
 `keystore.properties` 与 `*.jks` 已在 `.gitignore` 中排除，不会被提交。
 
-> 注意：更换签名密钥后，已安装旧签名的手机无法直接覆盖安装，需要卸载旧版后重装。请务必备份好自己的签名密钥。
+> 注意：只要包名与签名密钥保持不变，用户覆盖安装即可保留账本数据；一旦更换签名密钥，已安装旧版的手机需要卸载重装。请务必长期保留并备份 CI 中使用的签名 Secrets。
 
 ## 升级与数据备份
 
@@ -72,7 +72,7 @@ gradle assembleDebug --no-daemon
 - 不提交任何 `.jks`、`keystore.properties` 或明文密码；正式签名由 CI 从 Repository Secrets 读取。
 - 不修改 `app/build.gradle.kts` 中从 `keystore.properties` 读取签名的逻辑，不硬编码密码。
 - 不修改 `applicationId`（`com.beestudent.ledger.nativeapp`）与 `namespace`（`com.beestudent.ledger`）。
-- 每次发版递增 `versionCode`（当前 10）并同步更新 `versionName`，同时在 `CHANGELOG.md` 记录改动。
+- 每次发版递增 `versionCode`（当前 22，以 `app/build.gradle.kts` 为准）并同步更新 `versionName`，同时在 `CHANGELOG.md` 记录改动。
 - 若改动 `LedgerState` 的 JSON 结构，必须兼容旧版 `ledger_state.json`，避免老用户升级后账本丢失。
 - 分发时只提供 CI 产出的 `SimpleLedger-Release-APK`，不与 Debug 包混用。
 
