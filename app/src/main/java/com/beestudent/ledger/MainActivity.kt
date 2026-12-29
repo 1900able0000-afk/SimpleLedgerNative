@@ -696,151 +696,271 @@ fun SimpleLedgerApp(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPad + 4.dp, bottom = 118.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                        // Budget Card (135° silky linear gradient ticket-split card with true vector cutout)
+                        // Budget Card (Ultra-slim tearable perforation progress ticket; snaps apart at >=100%)
                         item {
-                            val darkAnchor = lerp(c.brand.p800, Color.Black, 0.10f)
-                            var budgetNotchY by remember { mutableFloatStateOf(-1f) }
-                            val budgetShape = remember(budgetNotchY) {
+                            val rawRatio = if (activeBudget > 0) (activeUsed / activeBudget).toFloat() else 0f
+                            val isOverBudget = activeBudget > 0 && rawRatio >= 1f
+                            val overRatio = ((rawRatio - 1f) / 0.5f).coerceIn(0f, 1f) // 150% total spend = full overspend bar
+                            val overBarColor = when (state.themeColor) {
+                                "rose", "amber" -> Color(0xFFBE123C)
+                                else -> if (c.isDark) Color(0xFFFB7185) else Color(0xFFDC2626)
+                            }
+                            val topLift by animateFloatAsState(
+                                targetValue = if (isOverBudget) -6f else 0f,
+                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                label = "ticketTopLift"
+                            )
+                            val topRot by animateFloatAsState(
+                                targetValue = if (isOverBudget) -1.3f else 0f,
+                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                label = "ticketTopRot"
+                            )
+                            val stubDrop by animateFloatAsState(
+                                targetValue = if (isOverBudget) 2f else 0f,
+                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                label = "ticketStubDrop"
+                            )
+                            val stubRot by animateFloatAsState(
+                                targetValue = if (isOverBudget) 0.6f else 0f,
+                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                label = "ticketStubRot"
+                            )
+
+                            val topShape = if (isOverBudget) {
+                                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+                            } else {
                                 TicketCutoutShape(
-                                    topCorner = 26.dp,
-                                    bottomCorner = 26.dp,
-                                    notchRadius = 7.5.dp,
-                                    notchYOffsetsPx = if (budgetNotchY > 0f) listOf(budgetNotchY) else emptyList()
+                                    topCorner = 20.dp,
+                                    bottomCorner = 0.dp,
+                                    notchRadius = 7.dp,
+                                    notchYOffsetsPx = emptyList()
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(budgetShape)
-                                    .background(
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(c.brand.p600, c.brand.p800),
-                                            start = Offset.Zero,
-                                            end = Offset.Infinite
-                                        )
-                                    )
-                            ) {
-                                Column(modifier = Modifier.fillMaxWidth()) {
-                                    Column(
+                            val stubShape = if (isOverBudget) {
+                                RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                            } else {
+                                RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                            }
+
+                            var ticketNotchY by remember { mutableFloatStateOf(-1f) }
+                            val intactShape = remember(ticketNotchY) {
+                                TicketCutoutShape(
+                                    topCorner = 20.dp,
+                                    bottomCorner = 20.dp,
+                                    notchRadius = 7.dp,
+                                    notchYOffsetsPx = if (ticketNotchY > 0f) listOf(ticketNotchY) else emptyList()
+                                )
+                            }
+
+                            val topBrush = Brush.linearGradient(
+                                colors = listOf(c.brand.p600, c.brand.p700),
+                                start = Offset.Zero,
+                                end = Offset.Infinite
+                            )
+                            val stubBrush = Brush.linearGradient(
+                                colors = listOf(c.brand.p700, c.brand.p800),
+                                start = Offset.Zero,
+                                end = Offset.Infinite
+                            )
+
+                            if (!isOverBudget) {
+                                // Intact ticket: perforation line IS the progress bar, edge-to-edge connecting notches
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(intactShape)
+                                ) {
+                                    Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(start = 19.dp, end = 19.dp, top = 18.dp, bottom = 14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(11.dp)
+                                            .background(topBrush)
+                                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Bottom
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(budgetTitle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.90f))
-                                            Surface(
-                                                onClick = { activeTab = "settings"; budgetScrollTrigger++ },
-                                                shape = RoundedCornerShape(999.dp),
-                                                color = Color.White.copy(alpha = 0.20f)
-                                            ) {
-                                                Text("改预算", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                                            }
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.Bottom
-                                        ) {
-                                            Column {
-                                                Text("剩余可用生活费", fontSize = 11.sp, color = Color.White.copy(alpha = 0.84f))
-                                                Text(
-                                                    (if (remaining < 0) "-" else "") + formatMoney(kotlin.math.abs(remaining)),
-                                                    fontSize = 30.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (remaining < 0) Color(0xFFFECDD3) else Color.White
-                                                )
-                                            }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text("日均可用额度", fontSize = 11.sp, color = Color.White.copy(alpha = 0.84f))
-                                                Text("${formatMoney(dailyAllow)}/天", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                            }
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(7.dp)
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(Color.White.copy(alpha = 0.24f))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(pct)
-                                                    .fillMaxHeight()
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(if (pct >= 1f) Color(0xFFFDA4AF) else if (pct >= 0.8f) Color(0xFFFDE047) else Color.White)
-                                            )
-                                        }
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("已用 ${formatMoney(activeUsed)} / 预算 ${formatMoney(activeBudget)}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.86f))
-                                            Text("剩 $daysLeft 天", fontSize = 11.sp, color = Color.White.copy(alpha = 0.86f))
-                                        }
+                                        Text(
+                                            (if (remaining < 0) "-" else "") + formatMoney(kotlin.math.abs(remaining)),
+                                            fontSize = 28.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            "剩 $daysLeft 天 · ${formatMoney(dailyAllow)}/天",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            modifier = Modifier.padding(bottom = 3.dp)
+                                        )
                                     }
 
-                                    val stubScrim = lerp(darkAnchor, Color(0xFF141418), 0.30f).copy(alpha = 0.34f)
-                                    // Ticket perforation dashed divider (notches cut directly via TicketCutoutShape)
+                                    // Edge-to-edge perforation progress seam connecting left & right notches
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(16.dp)
+                                            .height(12.dp)
                                             .onGloballyPositioned { coords ->
                                                 val b = coords.boundsInParent()
-                                                budgetNotchY = b.top + b.height / 2f
+                                                ticketNotchY = b.top + b.height / 2f
                                             }
                                     ) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             val cy = size.height / 2f
-                                            val r = 7.5.dp.toPx()
-                                            // Start bottom stub scrim right at the dashed line center (zero gap!)
-                                            drawRect(
-                                                color = stubScrim,
-                                                topLeft = Offset(0f, cy),
-                                                size = androidx.compose.ui.geometry.Size(size.width, size.height - cy)
-                                            )
+                                            drawRect(brush = topBrush, topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(size.width, cy))
+                                            drawRect(brush = stubBrush, topLeft = Offset(0f, cy), size = androidx.compose.ui.geometry.Size(size.width, size.height - cy))
+                                            // Soft dashed remaining track edge-to-edge
                                             drawLine(
-                                                color = Color.White.copy(alpha = 0.36f),
-                                                start = Offset(r + 6.dp.toPx(), cy),
-                                                end = Offset(size.width - r - 6.dp.toPx(), cy),
-                                                strokeWidth = 1.4.dp.toPx(),
-                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
+                                                color = Color.White.copy(alpha = 0.38f),
+                                                start = Offset(0f, cy),
+                                                end = Offset(size.width, cy),
+                                                strokeWidth = 1.8.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
                                             )
+                                            // Crisp solid white used progress line from left notch toward right notch
+                                            val solidEnd = size.width * pct.coerceIn(0f, 1f)
+                                            if (solidEnd > 1f) {
+                                                drawLine(
+                                                    color = Color.White,
+                                                    start = Offset(0f, cy),
+                                                    end = Offset(solidEnd, cy),
+                                                    strokeWidth = 3.dp.toPx(),
+                                                    cap = StrokeCap.Round
+                                                )
+                                            }
                                         }
                                     }
 
-                                    // Ticket bottom stub: Option 3 asymmetric layout + subtle theme-deep gray scrim (no frosted pill)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(stubScrim)
-                                            .padding(start = 19.dp, end = 19.dp, top = 11.dp, bottom = 14.dp),
+                                            .background(stubBrush)
+                                            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 13.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                            verticalAlignment = Alignment.Bottom
                                         ) {
                                             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                                                 Column {
                                                     Text("本月支出", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                    Text(formatMoney(expenseSum), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                    Text(formatMoney(expenseSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                                 }
                                                 Column {
                                                     Text("本月收入", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                    Text(formatMoney(incomeSum), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                    Text(formatMoney(incomeSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                                 }
                                             }
                                             Column(horizontalAlignment = Alignment.End) {
                                                 Text("本月结余", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
                                                 Text(
-                                                    (if (balance < 0) "-" else "") + formatMoney(kotlin.math.abs(balance)),
-                                                    fontSize = 17.sp,
+                                                    (if (balance < 0) "-" else "+") + formatMoney(kotlin.math.abs(balance)),
+                                                    fontSize = 18.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    color = if (balance < 0) Color(0xFFFFE4E8) else Color.White
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+                                        if (state.carryoverMode != "none") {
+                                            val totalCarry = if (state.carryoverMode == "positive") maxOf(0.0, prevCarry + balance) else prevCarry + balance
+                                            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text("上月结转 ${(if (prevCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(prevCarry))}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.88f))
+                                                Text("累计结余 ${(if (totalCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(totalCarry))}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                // Torn apart ticket (>=100%): upper & lower halves separate slightly; overspend bar sits inside the gap (150% = full)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                translationY = topLift.dp.toPx()
+                                                rotationZ = topRot
+                                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.05f, 1f)
+                                            }
+                                            .clip(topShape)
+                                            .background(topBrush)
+                                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.Bottom
+                                    ) {
+                                        Text(
+                                            "-" + formatMoney(kotlin.math.abs(remaining)),
+                                            fontSize = 28.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            "剩 $daysLeft 天",
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = Color.White.copy(alpha = 0.88f),
+                                            modifier = Modifier.padding(bottom = 3.dp)
+                                        )
+                                    }
+
+                                    // Overspend bar inside the torn gap (distinct crimson/coral color, 150% total = full)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .padding(horizontal = 4.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(c.textSecondary.copy(alpha = 0.16f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(overRatio.coerceAtLeast(0.05f))
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(overBarColor)
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer {
+                                                translationY = stubDrop.dp.toPx()
+                                                rotationZ = stubRot
+                                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.95f, 0f)
+                                            }
+                                            .clip(stubShape)
+                                            .background(stubBrush)
+                                            .padding(start = 18.dp, end = 18.dp, top = 11.dp, bottom = 13.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Bottom
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                                Column {
+                                                    Text("本月支出", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
+                                                    Text(formatMoney(expenseSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                }
+                                                Column {
+                                                    Text("本月收入", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
+                                                    Text(formatMoney(incomeSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                }
+                                            }
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text("本月结余", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
+                                                Text(
+                                                    (if (balance < 0) "-" else "+") + formatMoney(kotlin.math.abs(balance)),
+                                                    fontSize = 18.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color.White
                                                 )
                                             }
                                         }
@@ -2400,7 +2520,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "简易账本 正式版 v1.4.3",
+                    "简易账本 正式版 v1.4.4",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textSecondary,
@@ -2447,6 +2567,13 @@ fun SettingsScreen(
 
     if (showChangelog) {
         val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.4.4 · 2026-12-29" to listOf(
+                "预算票卡全新「撕孔进度」设计：去掉「改预算」按钮与冗余文字，主金额超支直接显示干净的「-¥金额」",
+                "撕孔进度线从左半圆凹陷无缝连至右半圆凹陷；满 100% 时整张票上下撕开微错位，缝隙内嵌超支细条（按 150% 总支出算满，使用区分度更高的暖绯红/深珊瑚红）",
+                "恢复副券区大号「本月结余」字号层级，渐变提亮为清爽的 p600 → p700",
+                "启动转场改为原生安卓 A 方案（淡出缩放）：居中图标微缩轻放淡出，无二次展开感",
+                "修复迎新设置页浅色底部发蓝与深色透出主界面/聚光灯的问题"
+            ),
             "正式版 v1.4.3 · 2026-12-29" to listOf(
                 "预算票卡焕新：去掉右上角旧式径向白光，改为 135° 丝滑渐变（保留副券深色分层与纯矢量撕孔缺口）",
                 "隐藏 Android 12+ 系统冷启动图标：使用透明占位图标与 0ms 动画时长，背景对齐浅/深底色（#F7F6F6 / #18171A）",

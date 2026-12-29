@@ -227,186 +227,70 @@ fun TicketPerforationDivider(notchColor: Color, dashColor: Color) {
 @Composable
 fun WelcomeSplashOverlay(onProgress: (Float) -> Unit = {}, onFinish: () -> Unit) {
     val c = LocalLedgerColors.current
-    val receiptDrop = remember { Animatable(0f) }
-    val lineProgress = remember { Animatable(0f) }
-    val pieStamp = remember { Animatable(0f) }
-    val settleOut = remember { Animatable(0f) }
+    val iconScale = remember { Animatable(0.86f) }
+    val iconAlpha = remember { Animatable(1f) }
+    val bgAlpha = remember { Animatable(1f) }
 
     LaunchedEffect(Unit) {
+        // Gentle native Material 3 arrival
+        iconScale.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(220, easing = FastOutSlowInEasing)
+        )
+        delay(240)
+        // Scheme A: brief dip -> slight expand + fade out with backdrop
+        iconScale.animateTo(
+            targetValue = 0.92f,
+            animationSpec = tween(140, easing = FastOutSlowInEasing)
+        )
         launch {
-            receiptDrop.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.62f, stiffness = 280f)
+            iconScale.animateTo(
+                targetValue = 1.14f,
+                animationSpec = tween(260, easing = FastOutSlowInEasing)
             )
         }
         launch {
-            delay(200)
-            lineProgress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
-        }
-        launch {
-            delay(440)
-            pieStamp.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = 0.50f, stiffness = 300f)
+            iconAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(210, easing = FastOutSlowInEasing)
             )
         }
-        delay(960)
-        settleOut.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        bgAlpha.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(300, easing = FastOutSlowInEasing)
+        )
         onFinish()
     }
 
-    LaunchedEffect(settleOut.value) {
-        onProgress(settleOut.value)
+    LaunchedEffect(bgAlpha.value) {
+        onProgress(1f - bgAlpha.value)
     }
-
-    val bgBrush = if (c.isDark) {
-        Brush.linearGradient(
-            colors = listOf(
-                lerp(Color(0xFF171D26), c.brand.p600, 0.30f),
-                lerp(Color(0xFF141922), c.brand.p700, 0.42f),
-                lerp(Color(0xFF10141C), c.brand.p800, 0.64f)
-            ),
-            start = Offset.Zero,
-            end = Offset(900f, 1800f)
-        )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                lerp(Color.White, c.brand.p600, 0.14f),
-                lerp(Color.White, c.brand.p500, 0.22f),
-                lerp(Color.White, c.brand.p600, 0.32f)
-            ),
-            start = Offset.Zero,
-            end = Offset(900f, 1800f)
-        )
-    }
-
-    val titleColor = if (c.isDark) Color.White else c.brand.p800
-    val lineColor = c.brand.p600
-    val glowColor = lerp(c.brand.p500, Color.White, 0.36f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                val p = settleOut.value
-                val sc = 1f + p * 0.045f
-                scaleX = sc
-                scaleY = sc
-                alpha = 1f - p
-            }
-            .background(bgBrush),
+            .graphicsLayer { alpha = bgAlpha.value }
+            .background(c.pageBg),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Surface(
-                modifier = Modifier.size(112.dp),
-                shape = RoundedCornerShape(30.dp),
-                color = c.brand.p600,
-                shadowElevation = 14.dp
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.size(82.dp)) {
-                        val s = size.minDimension / 100f
-                        // Receipt body dropping in with spring bounce
-                        val rDy = (1f - receiptDrop.value) * -32f * s
-                        val rRot = -18f + 7f * receiptDrop.value
-                        val rScale = 0.84f + 0.16f * receiptDrop.value
-                        drawTranslate(left = 0f, top = rDy) {
-                            drawRotate(degrees = rRot, pivot = Offset(45f * s, 50f * s)) {
-                                drawScale(scale = rScale, pivot = Offset(45f * s, 50f * s)) {
-                                    val receipt = Path().apply {
-                                        moveTo(25f * s, 20f * s)
-                                        lineTo(30f * s, 16.5f * s)
-                                        lineTo(35f * s, 20f * s)
-                                        lineTo(40f * s, 16.5f * s)
-                                        lineTo(45f * s, 20f * s)
-                                        lineTo(50f * s, 16.5f * s)
-                                        lineTo(55f * s, 20f * s)
-                                        lineTo(60f * s, 16.5f * s)
-                                        lineTo(65f * s, 20f * s)
-                                        lineTo(65f * s, 78f * s)
-                                        lineTo(60f * s, 81.5f * s)
-                                        lineTo(55f * s, 78f * s)
-                                        lineTo(50f * s, 81.5f * s)
-                                        lineTo(45f * s, 78f * s)
-                                        lineTo(40f * s, 81.5f * s)
-                                        lineTo(35f * s, 78f * s)
-                                        lineTo(30f * s, 81.5f * s)
-                                        lineTo(25f * s, 78f * s)
-                                        close()
-                                    }
-                                    drawPath(receipt, color = Color.White)
-                                    val lines = listOf(
-                                        Triple(33f, 56f, lineColor),
-                                        Triple(42f, 52f, lineColor),
-                                        Triple(51f, 48f, lineColor),
-                                        Triple(60f, 45f, glowColor)
-                                    )
-                                    lines.forEachIndexed { idx, (y, endX, col) ->
-                                        val startFrac = idx * 0.18f
-                                        val local = ((lineProgress.value - startFrac) / 0.46f).coerceIn(0f, 1f)
-                                        if (local > 0.01f) {
-                                            drawLine(
-                                                color = col,
-                                                start = Offset(33f * s, y * s),
-                                                end = Offset((33f + (endX - 33f) * local) * s, y * s),
-                                                strokeWidth = 2.9f * s,
-                                                cap = StrokeCap.Round
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        // Solid pie badge stamping into place
-                        val pVal = pieStamp.value
-                        if (pVal > 0.01f) {
-                            drawRotate(degrees = (1f - pVal) * -24f, pivot = Offset(65f * s, 52.5f * s)) {
-                                drawScale(scale = pVal, pivot = Offset(65f * s, 52.5f * s)) {
-                                    drawCircle(c.brand.p600, radius = 19f * s, center = Offset(65f * s, 52.5f * s))
-                                    drawCircle(Color.White, radius = 15.8f * s, center = Offset(65f * s, 52.5f * s))
-                                    drawCircle(glowColor, radius = 13.4f * s, center = Offset(65f * s, 52.5f * s))
-                                    drawCircle(
-                                        c.brand.p800,
-                                        radius = 13.4f * s,
-                                        center = Offset(65f * s, 52.5f * s),
-                                        style = Stroke(width = 2.2f * s)
-                                    )
-                                    drawLine(
-                                        c.brand.p800,
-                                        start = Offset(65f * s, 39.1f * s),
-                                        end = Offset(65f * s, 52.5f * s),
-                                        strokeWidth = 2.2f * s,
-                                        cap = StrokeCap.Round
-                                    )
-                                    drawLine(
-                                        c.brand.p800,
-                                        start = Offset(65f * s, 52.5f * s),
-                                        end = Offset(78.4f * s, 52.5f * s),
-                                        strokeWidth = 2.2f * s,
-                                        cap = StrokeCap.Round
-                                    )
-                                    drawLine(
-                                        c.brand.p800,
-                                        start = Offset(65f * s, 52.5f * s),
-                                        end = Offset(74.5f * s, 62f * s),
-                                        strokeWidth = 2.2f * s,
-                                        cap = StrokeCap.Round
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+        Surface(
+            modifier = Modifier
+                .size(98.dp)
+                .graphicsLayer {
+                    scaleX = iconScale.value
+                    scaleY = iconScale.value
+                    alpha = iconAlpha.value
+                },
+            shape = RoundedCornerShape(26.dp),
+            color = c.brand.p600,
+            shadowElevation = 10.dp
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                BrandReceiptPieLogo(
+                    brandColor = c.brand.p700,
+                    modifier = Modifier.size(70.dp)
+                )
             }
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = "简易账本",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = titleColor
-            )
         }
     }
 }
@@ -431,11 +315,11 @@ fun QuickSetupSheet(
     val bgBrush = if (c.isDark) {
         Brush.linearGradient(
             colorStops = arrayOf(
-                0.0f to lerp(c.brand.p600, Color.White, 0.28f),
-                0.24f to c.brand.p600.copy(alpha = 0.72f),
-                0.48f to lerp(c.pageBg, c.brand.p800, 0.35f),
-                0.76f to Color(0xFF0A0D12),
-                1.0f to Color(0xFF06080C)
+                0.0f to lerp(c.brand.p600, Color.White, 0.24f),
+                0.24f to lerp(c.pageBg, c.brand.p600, 0.72f),
+                0.48f to lerp(c.pageBg, c.brand.p800, 0.36f),
+                0.76f to lerp(Color(0xFF101013), c.brand.p800, 0.08f),
+                1.0f to Color(0xFF0A0A0D)
             ),
             start = Offset(1100f, 0f),
             end = Offset(0f, 2100f)
@@ -445,24 +329,25 @@ fun QuickSetupSheet(
             colorStops = arrayOf(
                 0.0f to lerp(c.brand.p600, Color.White, 0.28f),
                 0.28f to lerp(glowLight, Color.White, 0.46f),
-                0.54f to lerp(c.brand.p500, Color(0xFFF3F6FB), 0.84f),
-                0.80f to Color(0xFFCFD7E4),
-                1.0f to Color(0xFFBFC9DA)
+                0.54f to lerp(c.pageBg, c.brand.p500, 0.12f),
+                0.80f to lerp(Color(0xFFE4E2E0), c.brand.p800, 0.08f),
+                1.0f to lerp(Color(0xFFD8D5D3), c.brand.p800, 0.12f)
             ),
             start = Offset(1100f, 0f),
             end = Offset(0f, 2100f)
         )
     }
 
-    val cardFill = if (c.isDark) Color.White.copy(alpha = 0.08f) else Color.White
-    val cardBorder = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color(0x180F172A)
-    val badgeBg = if (c.isDark) c.brand.p500.copy(alpha = 0.28f) else lerp(c.brand.p600, Color.White, 0.84f)
+    val cardFill = if (c.isDark) lerp(c.cardBg, Color.White, 0.04f) else Color.White
+    val cardBorder = if (c.isDark) Color.White.copy(alpha = 0.12f) else Color(0x160F172A)
+    val badgeBg = if (c.isDark) c.brand.p500.copy(alpha = 0.26f) else lerp(c.brand.p600, Color.White, 0.84f)
     val badgeFg = if (c.isDark) lerp(c.brand.p500, Color.White, 0.50f) else c.brand.p800
     val selectedPalette = getPalette(state.themeColor)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(c.pageBg)
             .background(bgBrush)
     ) {
         Column(
