@@ -227,39 +227,47 @@ fun TicketPerforationDivider(notchColor: Color, dashColor: Color) {
 @Composable
 fun WelcomeSplashOverlay(onProgress: (Float) -> Unit = {}, onFinish: () -> Unit) {
     val c = LocalLedgerColors.current
-    val iconScale = remember { Animatable(0.86f) }
+    val iconScale = remember { Animatable(0.90f) }
     val iconAlpha = remember { Animatable(1f) }
+    val bgAlpha = remember { Animatable(1f) }
     val revealProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        // 1. Crisp native arrival
+        // 1. Soft arrival
         iconScale.animateTo(
             targetValue = 1f,
-            animationSpec = tween(220, easing = FastOutSlowInEasing)
+            animationSpec = tween(180, easing = FastOutSlowInEasing)
         )
-        delay(220)
-        // 2. Brief anticipation dip
+        delay(160)
+        // 2. Subtle anticipation dip (0.93f)
         iconScale.animateTo(
-            targetValue = 0.90f,
-            animationSpec = tween(120, easing = FastOutSlowInEasing)
+            targetValue = 0.93f,
+            animationSpec = tween(110, easing = FastOutSlowInEasing)
         )
-        // 3. Center outward expansion: icon grows clearly to 1.34x while pure-vector EvenOdd hole reveals main screen
+        // 3. Clean Scheme 3 (no bloom ring, no hard circle hole): gentle icon expand + fade, smooth theme-tinted bg dissolve
         launch {
             iconScale.animateTo(
-                targetValue = 1.34f,
-                animationSpec = tween(320, easing = FastOutSlowInEasing)
+                targetValue = 1.24f,
+                animationSpec = tween(360, easing = FastOutSlowInEasing)
             )
         }
         launch {
-            delay(90)
+            delay(50)
             iconAlpha.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(220, easing = FastOutSlowInEasing)
+                animationSpec = tween(230, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            delay(40)
+            bgAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(380, easing = FastOutSlowInEasing)
             )
         }
         revealProgress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(380, easing = FastOutSlowInEasing)
+            animationSpec = tween(420, easing = FastOutSlowInEasing)
         )
         onFinish()
     }
@@ -268,46 +276,30 @@ fun WelcomeSplashOverlay(onProgress: (Float) -> Unit = {}, onFinish: () -> Unit)
         onProgress(revealProgress.value)
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        // Pure vector EvenOdd circular reveal backdrop (zero BlendMode.Clear, zero Offscreen black box)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val p = revealProgress.value.coerceIn(0f, 1f)
-            val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.56f
-            val holeR = maxR * p
-            if (p < 0.001f) {
-                drawRect(color = c.pageBg)
-            } else if (p < 0.999f) {
-                val path = Path().apply {
-                    fillType = PathFillType.EvenOdd
-                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
-                    addOval(
-                        androidx.compose.ui.geometry.Rect(
-                            left = size.width / 2f - holeR,
-                            top = size.height / 2f - holeR,
-                            right = size.width / 2f + holeR,
-                            bottom = size.height / 2f + holeR
-                        )
-                    )
-                }
-                drawPath(path = path, color = c.pageBg)
-            }
-        }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = bgAlpha.value }
+            .background(c.pageBg),
+        contentAlignment = Alignment.Center
+    ) {
         Surface(
             modifier = Modifier
-                .size(98.dp)
+                .size(96.dp)
                 .graphicsLayer {
                     scaleX = iconScale.value
                     scaleY = iconScale.value
                     alpha = iconAlpha.value
                 },
             shape = RoundedCornerShape(26.dp),
-            color = c.brand.p600,
+            color = c.brand.p700,
+            border = BorderStroke(1.dp, Color.White.copy(alpha = if (c.isDark) 0.16f else 0.22f)),
             shadowElevation = 10.dp
         ) {
             Box(contentAlignment = Alignment.Center) {
                 BrandReceiptPieLogo(
                     brandColor = c.brand.p700,
-                    modifier = Modifier.size(70.dp)
+                    modifier = Modifier.size(68.dp)
                 )
             }
         }
@@ -394,10 +386,18 @@ fun QuickSetupSheet(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(c.brand.p800),
+                                .background(if (c.isDark) Color.White.copy(alpha = 0.16f) else c.brand.p700)
+                                .border(
+                                    width = 1.dp,
+                                    color = Color.White.copy(alpha = if (c.isDark) 0.28f else 0.22f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
-                            BrandReceiptPieLogo(brandColor = c.brand.p800, modifier = Modifier.size(30.dp))
+                            BrandReceiptPieLogo(
+                                brandColor = if (c.isDark) lerp(c.brand.p700, c.pageBg, 0.2f) else c.brand.p700,
+                                modifier = Modifier.size(30.dp)
+                            )
                         }
                         Text("简易账本", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                     }

@@ -194,7 +194,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val splashSettle = if (showWelcome) (1.035f - 0.035f * splashProgress.coerceIn(0f, 1f)) else 1f
+                                val splashSettle = if (showWelcome) (1.045f - 0.045f * splashProgress.coerceIn(0f, 1f)) else 1f
                                 val sc = (0.95f + 0.05f * p) * splashSettle
                                 scaleX = sc
                                 scaleY = sc
@@ -484,6 +484,19 @@ fun SimpleLedgerApp(
     var viewYear by remember { mutableIntStateOf(now.get(Calendar.YEAR)) }
     var viewMonth by remember { mutableIntStateOf(now.get(Calendar.MONTH)) } // 0-based
     var activeTab by remember { mutableStateOf("home") }
+    var homeScrolled by remember { mutableStateOf(false) }
+    var statsScrolled by remember { mutableStateOf(false) }
+    var settingsScrolled by remember { mutableStateOf(false) }
+    val isCurrentTabScrolled = when (activeTab) {
+        "home" -> homeScrolled
+        "stats" -> statsScrolled
+        else -> settingsScrolled
+    }
+    val topBarFadeAlpha by animateFloatAsState(
+        targetValue = if (isCurrentTabScrolled) 1f else 0f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "topBarFade"
+    )
     var statsDetailTitle by remember { mutableStateOf<String?>(null) }
     var statsDetailItems by remember { mutableStateOf<List<TransactionItem>>(emptyList()) } // home | stats | settings
     var searchQuery by remember { mutableStateOf("") }
@@ -596,12 +609,12 @@ fun SimpleLedgerApp(
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c.brand.p500.copy(alpha = if (c.isDark) 0.36f else 0.22f), Color.Transparent),
+                    colors = listOf(c.brand.p500.copy(alpha = if (c.isDark) 0.24f else 0.20f), Color.Transparent),
                     center = Offset(size.width * 0.82f, size.height * 0.07f),
-                    radius = size.width * 0.78f
+                    radius = size.width * 0.88f
                 ),
                 center = Offset(size.width * 0.82f, size.height * 0.07f),
-                radius = size.width * 0.78f
+                radius = size.width * 0.88f
             )
             drawCircle(
                 brush = Brush.radialGradient(
@@ -622,8 +635,8 @@ fun SimpleLedgerApp(
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to c.pageBg.copy(alpha = 0.99f),
-                                0.78f to c.pageBg.copy(alpha = 0.93f),
+                                0.0f to c.pageBg.copy(alpha = 0.96f * topBarFadeAlpha),
+                                0.55f to c.pageBg.copy(alpha = 0.88f * topBarFadeAlpha),
                                 1.0f to Color.Transparent
                             )
                         )
@@ -708,7 +721,15 @@ fun SimpleLedgerApp(
                     }
             ) {
                 val grouped = remember(filteredTx) { filteredTx.groupBy { it.date }.toSortedMap(compareByDescending { it }) }
+                val homeListState = rememberLazyListState()
+                val isHomeScrolled by remember {
+                    derivedStateOf {
+                        homeListState.firstVisibleItemIndex > 0 || homeListState.firstVisibleItemScrollOffset > 12
+                    }
+                }
+                LaunchedEffect(isHomeScrolled) { homeScrolled = isHomeScrolled }
                 LazyColumn(
+                    state = homeListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPad + 4.dp, bottom = 118.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1369,6 +1390,12 @@ fun SimpleLedgerApp(
                     }
 
                     val statsListState = rememberLazyListState()
+                    val isStatsScrolled by remember {
+                        derivedStateOf {
+                            statsListState.firstVisibleItemIndex > 0 || statsListState.firstVisibleItemScrollOffset > 12
+                        }
+                    }
+                    LaunchedEffect(isStatsScrolled) { statsScrolled = isStatsScrolled }
                     LaunchedEffect(statsScrollNonce) {
                         if (statsScrollNonce > 0) {
                             statsListState.animateScrollToItem(statsScrollTarget.coerceAtLeast(0))
@@ -1623,6 +1650,7 @@ fun SimpleLedgerApp(
                         onReplayWelcome = onReplayWelcome,
                         onOpenGuide = onOpenGuide,
                         topContentPadding = topContentPad,
+                        onScrolledChange = { settingsScrolled = it },
                         budgetScrollTrigger = budgetScrollTrigger
                     )
                 }
@@ -1706,7 +1734,7 @@ fun SimpleLedgerApp(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    NavTabItem("明细", Icons.Outlined.FormatListBulleted, Icons.Filled.FormatListBulleted, activeTab == "home") { activeTab = "home" }
+                                    NavTabItem("明细", Icons.Outlined.ReceiptLong, Icons.Filled.ReceiptLong, activeTab == "home") { activeTab = "home" }
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -2072,6 +2100,7 @@ fun SettingsScreen(
     onReplayWelcome: () -> Unit,
     onOpenGuide: () -> Unit,
     topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    onScrolledChange: (Boolean) -> Unit = {},
     budgetScrollTrigger: Int = 0
 ) {
     val c = LocalLedgerColors.current
@@ -2089,6 +2118,9 @@ fun SettingsScreen(
     var showChangelog by remember { mutableStateOf(false) }
 
     val settingsScroll = rememberScrollState()
+    val isSettingsScrolled by remember { derivedStateOf { settingsScroll.value > 12 } }
+    LaunchedEffect(isSettingsScrolled) { onScrolledChange(isSettingsScrolled) }
+    var expandLearnedRules by remember { mutableStateOf(false) }
     var budgetSectionY by remember { mutableIntStateOf(0) }
     LaunchedEffect(budgetScrollTrigger) {
         if (budgetScrollTrigger > 0) {
@@ -2169,7 +2201,9 @@ fun SettingsScreen(
                     if (state.learnedRules.isEmpty()) {
                         Text("修改分类或识图后，自动记忆并同步同商家历史账单。", fontSize = 11.sp, color = c.textSecondary)
                     } else {
-                        state.learnedRules.entries.forEach { (kw, cat) ->
+                        val ruleEntries = state.learnedRules.entries.toList()
+                        val visibleRules = if (expandLearnedRules || ruleEntries.size <= 3) ruleEntries else ruleEntries.take(3)
+                        visibleRules.forEach { (kw, cat) ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.subtleBg).padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2185,6 +2219,25 @@ fun SettingsScreen(
                                 ) {
                                     Icon(Icons.Outlined.Close, contentDescription = "删除规则", tint = c.expenseRed, modifier = Modifier.size(16.dp))
                                 }
+                            }
+                        }
+                        if (ruleEntries.size > 3) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                        expandLearnedRules = !expandLearnedRules
+                                    }
+                                    .padding(vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (expandLearnedRules) "收起" else "展开全部 ${ruleEntries.size} 条",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = c.brand.p600
+                                )
                             }
                         }
                     }
@@ -2501,29 +2554,42 @@ fun SettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("导出 Excel / CSV 账单", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                            Text("带 UTF-8 BOM，Excel 打开中文不乱码", fontSize = 11.sp, color = c.textSecondary)
-                        }
+                        Text("导出 Excel / CSV 账单", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                         Icon(Icons.Outlined.TableView, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
                     }
                     HorizontalDivider(color = c.divider)
                     Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onExportJson() }.padding(horizontal = 6.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("导出 JSON 备份", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                        Icon(Icons.Outlined.Upload, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
-                    }
-                    HorizontalDivider(color = c.divider)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onImportJson() }.padding(horizontal = 6.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("导入 JSON 备份（兼容旧版）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                        Icon(Icons.Outlined.Download, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.subtleBg)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onExportJson() }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Upload, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("导出备份", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.textSecondary)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.subtleBg)
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onImportJson() }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Download, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("恢复备份", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c.textSecondary)
+                        }
                     }
                 }
             }
@@ -2537,7 +2603,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "简易账本 正式版 v1.4.5",
+                    "简易账本 正式版 v1.4.6",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textSecondary,
@@ -2584,6 +2650,14 @@ fun SettingsScreen(
 
     if (showChangelog) {
         val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.4.6 · 2026-12-29" to listOf(
+                "启动过渡改为去光晕版柔和呼吸溶散，自动适配 7 套主题与深浅色",
+                "顶栏背景遮罩改为随滚动平滑淡入，彻底消除顶部主题光晕断层",
+                "开始菜单左上角图标增加微透明底与细描边，避免融进深色渐变背景",
+                "自动学习规则默认折叠仅显示前 3 条；设置页深色图标底色提亮",
+                "底栏「明细」图标换为小票造型（ReceiptLong），选中实心对比更清晰",
+                "精简导出账单副标题，两行 JSON 备份收为底部并排小按钮"
+            ),
             "正式版 v1.4.5 · 2026-12-29" to listOf(
                 "启动转场补全「从中心向外扩散」：图标微缩后放大至 1.34x 再淡出，搭配纯矢量 EvenOdd 圆形中心揭开与主界面 1.035 → 1.0 落位",
                 "防丢账加固：保存失败时记录日志并弹窗提醒；读取异常时先自动备份损坏文件 ledger_state.corrupt.<时间戳>.json 再提示",
@@ -2773,10 +2847,10 @@ private fun SettingsSectionHeader(
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(11.dp))
-                .background(color.copy(alpha = if (c.isDark) 0.24f else 0.14f)),
+                .background(if (c.isDark) lerp(c.cardBg, color, 0.42f) else color.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
-            Icon(icon, contentDescription = null, tint = if (c.isDark) Color.White else color, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = if (c.isDark) lerp(color, Color.White, 0.72f) else color, modifier = Modifier.size(18.dp))
         }
         Column {
             Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
