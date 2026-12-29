@@ -20,8 +20,8 @@ android {
         applicationId = "com.beestudent.ledger.nativeapp"
         minSdk = 24
         targetSdk = 34
-        versionCode = 12
-        versionName = "1.3.0"
+        versionCode = 21
+        versionName = "1.4.3"
     }
 
     signingConfigs {

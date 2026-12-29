@@ -110,6 +110,9 @@ class LedgerStore(context: Context) {
         val rulesObj = JSONObject()
         state.learnedRules.forEach { (k, v) -> rulesObj.put(k, v) }
         obj.put("learnedRules", rulesObj)
+        val aliasObj = JSONObject()
+        state.ocrMerchantAliases.forEach { (k, v) -> aliasObj.put(k, v) }
+        obj.put("ocrMerchantAliases", aliasObj)
 
         return obj.toString(2)
     }
@@ -188,6 +191,17 @@ class LedgerStore(context: Context) {
             themeColor = obj.optString("themeColor", "teal"),
             customCategories = customCats,
             learnedRules = rules,
+            ocrMerchantAliases = buildMap {
+                val aObj = obj.optJSONObject("ocrMerchantAliases")
+                if (aObj != null) {
+                    val keys = aObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val v = aObj.optString(k, "")
+                        if (k.isNotBlank() && v.isNotBlank()) put(k, v)
+                    }
+                }
+            },
             isSample = obj.optBoolean("isSample", false),
             welcomed = obj.optBoolean("welcomed", true),
             reminderEnabled = obj.optBoolean("reminderEnabled", false),
@@ -416,6 +430,140 @@ class LedgerStore(context: Context) {
         if (newItems.isEmpty()) return current to 0
         val merged = (newItems + current.transactions).sortedByDescending { it.date }
         return current.copy(transactions = merged, isSample = false) to newItems.size
+    }
+
+
+    fun exportXlsx(state: LedgerState): ByteArray {
+        fun escXml(s: String): String = s
+            .replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("\"", "&quot;")
+            .replace("'", "&apos;")
+            .replace(Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]"), "")
+
+        fun cellStr(ref: String, text: String, style: Int = 0): String =
+            "<c r=\"$ref\" t=\"inlineStr\" s=\"$style\"><is><t xml:space=\"preserve\">${escXml(text)}</t></is></c>"
+
+        fun cellNum(ref: String, value: Double, style: Int = 2): String =
+            "<c r=\"$ref\" s=\"$style\"><v>${String.format(Locale.US, "%.2f", value)}</v></c>"
+
+        val offsetByTarget = state.transactions
+            .filter { it.type == "income" && it.offsetTargetId.isNotBlank() }
+            .groupBy { it.offsetTargetId }
+            .mapValues { e -> e.value.sumOf { it.amount } }
+        val txMap = state.transactions.associateBy { it.id }
+
+        val rowsSb = StringBuilder()
+        val headers = listOf("日期", "类型", "分类", "金额", "支付方式", "备注", "AA冲抵说明")
+        rowsSb.append("<row r=\"1\" ht=\"22\" customHeight=\"1\">")
+        headers.forEachIndexed { i, h ->
+            rowsSb.append(cellStr("${('A' + i)}1", h, style = 1))
+        }
+        rowsSb.append("</row>")
+
+        val sorted = state.transactions.sortedByDescending { it.date }
+        sorted.forEachIndexed { idx, t ->
+            val r = idx + 2
+            val typeStr = if (t.type == "income") "收入" else "支出"
+            val aaNote = when {
+                t.type == "income" && t.offsetTargetId.isNotBlank() -> {
+                    val target = txMap[t.offsetTargetId]
+                    if (target != null) "冲抵：${target.date} ${target.note.ifBlank { target.category }}" else "已冲抵"
+                }
+                t.type == "expense" && (offsetByTarget[t.id] ?: 0.0) > 0.0 -> {
+                    val off = offsetByTarget[t.id] ?: 0.0
+                    "原付${String.format(Locale.US, "%.2f", t.amount)}，已回${String.format(Locale.US, "%.2f", off)}"
+                }
+                else -> ""
+            }
+            rowsSb.append("<row r=\"$r\">")
+            rowsSb.append(cellStr("A$r", t.date))
+            rowsSb.append(cellStr("B$r", typeStr))
+            rowsSb.append(cellStr("C$r", t.category))
+            rowsSb.append(cellNum("D$r", t.amount))
+            rowsSb.append(cellStr("E$r", t.method))
+            rowsSb.append(cellStr("F$r", t.note))
+            rowsSb.append(cellStr("G$r", aaNote))
+            rowsSb.append("</row>")
+        }
+
+        val contentTypes = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>"""
+
+        val rels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>"""
+
+        val workbook = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <sheets>
+    <sheet name="账单明细" sheetId="1" r:id="rId1"/>
+  </sheets>
+</workbook>"""
+
+        val wbRels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>"""
+
+        val styles = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <fonts count="2">
+    <font><sz val="11"/><name val="Microsoft YaHei"/></font>
+    <font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Microsoft YaHei"/></font>
+  </fonts>
+  <fills count="3">
+    <fill><patternFill patternType="none"/></fill>
+    <fill><patternFill patternType="gray125"/></fill>
+    <fill><patternFill patternType="solid"><fgColor rgb="FF50725B"/><bgColor indexed="64"/></patternFill></fill>
+  </fills>
+  <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+  <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+  <cellXfs count="3">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center"/></xf>
+    <xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>
+  </cellXfs>
+</styleSheet>"""
+
+        val sheet1 = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+  <cols>
+    <col min="1" max="1" width="13" customWidth="1"/>
+    <col min="2" max="2" width="8" customWidth="1"/>
+    <col min="3" max="3" width="13" customWidth="1"/>
+    <col min="4" max="4" width="12" customWidth="1"/>
+    <col min="5" max="5" width="12" customWidth="1"/>
+    <col min="6" max="6" width="28" customWidth="1"/>
+    <col min="7" max="7" width="26" customWidth="1"/>
+  </cols>
+  <sheetData>$rowsSb</sheetData>
+</worksheet>"""
+
+        val bos = java.io.ByteArrayOutputStream()
+        java.util.zip.ZipOutputStream(bos).use { zos ->
+            fun put(name: String, content: String) {
+                zos.putNextEntry(java.util.zip.ZipEntry(name))
+                zos.write(content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+            }
+            put("[Content_Types].xml", contentTypes)
+            put("_rels/.rels", rels)
+            put("xl/workbook.xml", workbook)
+            put("xl/_rels/workbook.xml.rels", wbRels)
+            put("xl/styles.xml", styles)
+            put("xl/worksheets/sheet1.xml", sheet1)
+        }
+        return bos.toByteArray()
     }
 
     fun exportCsv(state: LedgerState): String {

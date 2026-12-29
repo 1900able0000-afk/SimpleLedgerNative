@@ -6,6 +6,11 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.drawscope.rotate as drawRotate
+import androidx.compose.ui.graphics.drawscope.scale as drawScale
+import androidx.compose.ui.graphics.drawscope.translate as drawTranslate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -39,10 +44,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -144,16 +159,61 @@ fun parseIconStrokes(raw: String): List<List<Offset>> {
     }
 }
 
+class TicketCutoutShape(
+    private val topCorner: Dp = 26.dp,
+    private val bottomCorner: Dp = 26.dp,
+    private val notchRadius: Dp = 8.dp,
+    private val notchYOffsetsPx: List<Float> = emptyList(),
+    private val notchAtTopEdge: Boolean = false,
+    private val notchAtBottomEdge: Boolean = false
+) : Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val rTop = with(density) { topCorner.toPx() }
+        val rBot = with(density) { bottomCorner.toPx() }
+        val nr = with(density) { notchRadius.toPx() }
+        val basePath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    rect = Rect(0f, 0f, size.width, size.height),
+                    topLeft = CornerRadius(rTop, rTop),
+                    topRight = CornerRadius(rTop, rTop),
+                    bottomLeft = CornerRadius(rBot, rBot),
+                    bottomRight = CornerRadius(rBot, rBot)
+                )
+            )
+        }
+        val cutouts = Path().apply {
+            if (notchAtTopEdge) {
+                addOval(Rect(-nr, -nr, nr, nr))
+                addOval(Rect(size.width - nr, -nr, size.width + nr, nr))
+            }
+            if (notchAtBottomEdge) {
+                addOval(Rect(-nr, size.height - nr, nr, size.height + nr))
+                addOval(Rect(size.width - nr, size.height - nr, size.width + nr, size.height + nr))
+            }
+            notchYOffsetsPx.forEach { cy ->
+                addOval(Rect(-nr, cy - nr, nr, cy + nr))
+                addOval(Rect(size.width - nr, cy - nr, size.width + nr, cy + nr))
+            }
+        }
+        val finalPath = if (notchAtTopEdge || notchAtBottomEdge || notchYOffsetsPx.isNotEmpty()) {
+            Path().apply { op(basePath, cutouts, PathOperation.Difference) }
+        } else {
+            basePath
+        }
+        return Outline.Generic(finalPath)
+    }
+}
+
 @Composable
 fun TicketPerforationDivider(notchColor: Color, dashColor: Color) {
+    // Only draws the dashed perforation line; side notches are cut out directly by TicketCutoutShape
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(18.dp)
     ) {
         val midY = size.height / 2f
-        val notchRadius = 8.dp.toPx()
-        // Dashed tear line
         drawLine(
             color = dashColor,
             start = Offset(14.dp.toPx(), midY),
@@ -161,145 +221,191 @@ fun TicketPerforationDivider(notchColor: Color, dashColor: Color) {
             strokeWidth = 1.4.dp.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
         )
-        // Left & right semi-circle cutouts matching page background
-        drawCircle(color = notchColor, radius = notchRadius, center = Offset(0f, midY))
-        drawCircle(color = notchColor, radius = notchRadius, center = Offset(size.width, midY))
     }
 }
 
 @Composable
 fun WelcomeSplashOverlay(onProgress: (Float) -> Unit = {}, onFinish: () -> Unit) {
     val c = LocalLedgerColors.current
-    val slideProgress = remember { Animatable(0f) } // 0 = visible, 1 = slid up offscreen
-    val contentAlpha = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    var dismissed by remember { mutableStateOf(false) }
-
-    fun dismiss() {
-        if (dismissed) return
-        dismissed = true
-        scope.launch {
-            slideProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
-            )
-            onFinish()
-        }
-    }
-
-    LaunchedEffect(slideProgress.value) {
-        onProgress(slideProgress.value)
-    }
+    val receiptDrop = remember { Animatable(0f) }
+    val lineProgress = remember { Animatable(0f) }
+    val pieStamp = remember { Animatable(0f) }
+    val settleOut = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        contentAlpha.animateTo(1f, tween(450, easing = FastOutSlowInEasing))
-        delay(1750)
-        dismiss()
+        launch {
+            receiptDrop.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = 280f)
+            )
+        }
+        launch {
+            delay(200)
+            lineProgress.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+        }
+        launch {
+            delay(440)
+            pieStamp.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.50f, stiffness = 300f)
+            )
+        }
+        delay(960)
+        settleOut.animateTo(1f, tween(380, easing = FastOutSlowInEasing))
+        onFinish()
     }
 
-    val emojis = remember {
-        listOf("😆", "🥰", "✨", "🧋", "🍜", "💰", "🧾", "📚", "🎉", "🍰", "🚇", "🛍️")
+    LaunchedEffect(settleOut.value) {
+        onProgress(settleOut.value)
     }
-    val bgBase = if (c.isDark) Color(0xFF0B1120) else Color(0xFFF8FAF9)
-    val blobAlpha = if (c.isDark) 0.24f else 0.34f
+
+    val bgBrush = if (c.isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                lerp(Color(0xFF171D26), c.brand.p600, 0.30f),
+                lerp(Color(0xFF141922), c.brand.p700, 0.42f),
+                lerp(Color(0xFF10141C), c.brand.p800, 0.64f)
+            ),
+            start = Offset.Zero,
+            end = Offset(900f, 1800f)
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                lerp(Color.White, c.brand.p600, 0.14f),
+                lerp(Color.White, c.brand.p500, 0.22f),
+                lerp(Color.White, c.brand.p600, 0.32f)
+            ),
+            start = Offset.Zero,
+            end = Offset(900f, 1800f)
+        )
+    }
+
+    val titleColor = if (c.isDark) Color.White else c.brand.p800
+    val lineColor = c.brand.p600
+    val glowColor = lerp(c.brand.p500, Color.White, 0.36f)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                translationY = -slideProgress.value * size.height * 1.04f
-                alpha = 1f - slideProgress.value * 0.1f
+                val p = settleOut.value
+                val sc = 1f + p * 0.045f
+                scaleX = sc
+                scaleY = sc
+                alpha = 1f - p
             }
-            .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-            .background(bgBase)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { dismiss() }
+            .background(bgBrush),
+        contentAlignment = Alignment.Center
     ) {
-        // Multi-theme Morandi radial gradient mesh (100% GPU native, zero blur cost)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val centers = listOf(
-                Pair(Offset(size.width * 0.1f, size.height * 0.12f), Color(0xFF648C70)),
-                Pair(Offset(size.width * 0.9f, size.height * 0.22f), Color(0xFF4E7CC9)),
-                Pair(Offset(size.width * 0.15f, size.height * 0.85f), Color(0xFFE6A2B0)),
-                Pair(Offset(size.width * 0.88f, size.height * 0.88f), Color(0xFFF08C4B)),
-                Pair(Offset(size.width * 0.5f, size.height * 0.48f), Color(0xFF9C8CD4))
-            )
-            centers.forEach { (pt, color) ->
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(color.copy(alpha = blobAlpha), Color.Transparent),
-                        center = pt,
-                        radius = size.maxDimension * 0.52f
-                    ),
-                    center = pt,
-                    radius = size.maxDimension * 0.52f
-                )
-            }
-        }
-
-        // iOS 16-inspired dense staggered Emoji Wallpaper
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .rotate(-10f)
-                .scale(1.18f)
-                .alpha(if (c.isDark) 0.19f else 0.24f),
-            verticalArrangement = Arrangement.SpaceEvenly
-        ) {
-            for (r in 0 until 13) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset(x = if (r % 2 == 0) 0.dp else 18.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    for (col in 0 until 6) {
-                        Text(
-                            text = emojis[(r * 3 + col) % emojis.size],
-                            fontSize = 24.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        // Foreground greeting
-        Column(
-            modifier = Modifier
-                .align(Alignment.Center)
-                .graphicsLayer {
-                    alpha = contentAlpha.value
-                    translationY = (1f - contentAlpha.value) * 28f
-                },
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Surface(
-                modifier = Modifier.size(68.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = c.brand.p700,
-                shadowElevation = 10.dp
+                modifier = Modifier.size(112.dp),
+                shape = RoundedCornerShape(30.dp),
+                color = c.brand.p600,
+                shadowElevation = 14.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    BrandReceiptPieLogo(
-                        brandColor = c.brand.p700,
-                        modifier = Modifier.size(54.dp)
-                    )
+                    Canvas(modifier = Modifier.size(82.dp)) {
+                        val s = size.minDimension / 100f
+                        // Receipt body dropping in with spring bounce
+                        val rDy = (1f - receiptDrop.value) * -32f * s
+                        val rRot = -18f + 7f * receiptDrop.value
+                        val rScale = 0.84f + 0.16f * receiptDrop.value
+                        drawTranslate(left = 0f, top = rDy) {
+                            drawRotate(degrees = rRot, pivot = Offset(45f * s, 50f * s)) {
+                                drawScale(scale = rScale, pivot = Offset(45f * s, 50f * s)) {
+                                    val receipt = Path().apply {
+                                        moveTo(25f * s, 20f * s)
+                                        lineTo(30f * s, 16.5f * s)
+                                        lineTo(35f * s, 20f * s)
+                                        lineTo(40f * s, 16.5f * s)
+                                        lineTo(45f * s, 20f * s)
+                                        lineTo(50f * s, 16.5f * s)
+                                        lineTo(55f * s, 20f * s)
+                                        lineTo(60f * s, 16.5f * s)
+                                        lineTo(65f * s, 20f * s)
+                                        lineTo(65f * s, 78f * s)
+                                        lineTo(60f * s, 81.5f * s)
+                                        lineTo(55f * s, 78f * s)
+                                        lineTo(50f * s, 81.5f * s)
+                                        lineTo(45f * s, 78f * s)
+                                        lineTo(40f * s, 81.5f * s)
+                                        lineTo(35f * s, 78f * s)
+                                        lineTo(30f * s, 81.5f * s)
+                                        lineTo(25f * s, 78f * s)
+                                        close()
+                                    }
+                                    drawPath(receipt, color = Color.White)
+                                    val lines = listOf(
+                                        Triple(33f, 56f, lineColor),
+                                        Triple(42f, 52f, lineColor),
+                                        Triple(51f, 48f, lineColor),
+                                        Triple(60f, 45f, glowColor)
+                                    )
+                                    lines.forEachIndexed { idx, (y, endX, col) ->
+                                        val startFrac = idx * 0.18f
+                                        val local = ((lineProgress.value - startFrac) / 0.46f).coerceIn(0f, 1f)
+                                        if (local > 0.01f) {
+                                            drawLine(
+                                                color = col,
+                                                start = Offset(33f * s, y * s),
+                                                end = Offset((33f + (endX - 33f) * local) * s, y * s),
+                                                strokeWidth = 2.9f * s,
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Solid pie badge stamping into place
+                        val pVal = pieStamp.value
+                        if (pVal > 0.01f) {
+                            drawRotate(degrees = (1f - pVal) * -24f, pivot = Offset(65f * s, 52.5f * s)) {
+                                drawScale(scale = pVal, pivot = Offset(65f * s, 52.5f * s)) {
+                                    drawCircle(c.brand.p600, radius = 19f * s, center = Offset(65f * s, 52.5f * s))
+                                    drawCircle(Color.White, radius = 15.8f * s, center = Offset(65f * s, 52.5f * s))
+                                    drawCircle(glowColor, radius = 13.4f * s, center = Offset(65f * s, 52.5f * s))
+                                    drawCircle(
+                                        c.brand.p800,
+                                        radius = 13.4f * s,
+                                        center = Offset(65f * s, 52.5f * s),
+                                        style = Stroke(width = 2.2f * s)
+                                    )
+                                    drawLine(
+                                        c.brand.p800,
+                                        start = Offset(65f * s, 39.1f * s),
+                                        end = Offset(65f * s, 52.5f * s),
+                                        strokeWidth = 2.2f * s,
+                                        cap = StrokeCap.Round
+                                    )
+                                    drawLine(
+                                        c.brand.p800,
+                                        start = Offset(65f * s, 52.5f * s),
+                                        end = Offset(78.4f * s, 52.5f * s),
+                                        strokeWidth = 2.2f * s,
+                                        cap = StrokeCap.Round
+                                    )
+                                    drawLine(
+                                        c.brand.p800,
+                                        start = Offset(65f * s, 52.5f * s),
+                                        end = Offset(74.5f * s, 62f * s),
+                                        strokeWidth = 2.2f * s,
+                                        cap = StrokeCap.Round
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "欢迎使用简易账本 🥰",
+                text = "简易账本",
                 fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = c.textPrimary
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "本地离线 · 轻盈记账 · 开心花钱 😆",
-                fontSize = 12.sp,
-                color = c.textSecondary
+                fontWeight = FontWeight.ExtraBold,
+                color = titleColor
             )
         }
     }
@@ -308,24 +414,56 @@ fun WelcomeSplashOverlay(onProgress: (Float) -> Unit = {}, onFinish: () -> Unit)
 @Composable
 fun QuickSetupSheet(
     state: LedgerState,
+    onThemeModeChange: (String) -> Unit,
+    onThemeColorChange: (String) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (budgetMode: String, budget: Double, stages: List<BudgetStage>, carryoverMode: String, reminderEnabled: Boolean, reminderHour: Int, reminderMinute: Int) -> Unit
+    onSave: (budget: Double, reminderEnabled: Boolean, reminderHour: Int, reminderMinute: Int) -> Unit
 ) {
     val c = LocalLedgerColors.current
-    var bMode by remember { mutableStateOf("monthly") }
-    var monthlyText by remember { mutableStateOf(state.budget.toInt().toString()) }
-    var stage1Text by remember { mutableStateOf((state.budgetStages.getOrNull(0)?.amount ?: 1000.0).toInt().toString()) }
-    var stage2Text by remember { mutableStateOf((state.budgetStages.getOrNull(1)?.amount ?: 1000.0).toInt().toString()) }
-    var carryMode by remember { mutableStateOf(state.carryoverMode) }
-    var remEnabled by remember { mutableStateOf(state.reminderEnabled) }
     val ctx = LocalContext.current
+    var monthlyText by remember { mutableStateOf(state.budget.toInt().toString()) }
+    var remEnabled by remember { mutableStateOf(state.reminderEnabled) }
     var remHour by remember { mutableIntStateOf(state.reminderHour) }
     var remMinute by remember { mutableIntStateOf(state.reminderMinute) }
+    var showQuickTimePicker by remember { mutableStateOf(false) }
+
+    val glowLight = lerp(c.brand.p500, Color.White, if (c.isDark) 0.42f else 0.14f)
+    val bgBrush = if (c.isDark) {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to lerp(c.brand.p600, Color.White, 0.28f),
+                0.24f to c.brand.p600.copy(alpha = 0.72f),
+                0.48f to lerp(c.pageBg, c.brand.p800, 0.35f),
+                0.76f to Color(0xFF0A0D12),
+                1.0f to Color(0xFF06080C)
+            ),
+            start = Offset(1100f, 0f),
+            end = Offset(0f, 2100f)
+        )
+    } else {
+        Brush.linearGradient(
+            colorStops = arrayOf(
+                0.0f to lerp(c.brand.p600, Color.White, 0.28f),
+                0.28f to lerp(glowLight, Color.White, 0.46f),
+                0.54f to lerp(c.brand.p500, Color(0xFFF3F6FB), 0.84f),
+                0.80f to Color(0xFFCFD7E4),
+                1.0f to Color(0xFFBFC9DA)
+            ),
+            start = Offset(1100f, 0f),
+            end = Offset(0f, 2100f)
+        )
+    }
+
+    val cardFill = if (c.isDark) Color.White.copy(alpha = 0.08f) else Color.White
+    val cardBorder = if (c.isDark) Color.White.copy(alpha = 0.14f) else Color(0x180F172A)
+    val badgeBg = if (c.isDark) c.brand.p500.copy(alpha = 0.28f) else lerp(c.brand.p600, Color.White, 0.84f)
+    val badgeFg = if (c.isDark) lerp(c.brand.p500, Color.White, 0.50f) else c.brand.p800
+    val selectedPalette = getPalette(state.themeColor)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.pageBg)
+            .background(bgBrush)
     ) {
         Column(
             modifier = Modifier
@@ -333,172 +471,222 @@ fun QuickSetupSheet(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = c.brand.p500.copy(alpha = 0.16f),
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.ReceiptLong,
-                            contentDescription = null,
-                            tint = if (c.isDark) Color.White else c.brand.p700,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("跳过", color = c.textSecondary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                }
-            }
-
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = 24.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("快速设置一下", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
-                    Text("按你的生活费节奏选好，之后随时都能在「设置」里调整", fontSize = 13.sp, color = c.textSecondary)
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("预算方式", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                    SegmentedPills(
-                        options = listOf("monthly" to "固定月预算", "staged" to "分段发放"),
-                        selected = bMode,
-                        onSelect = { bMode = it }
-                    )
-                    if (bMode == "monthly") {
-                        OutlinedTextField(
-                            value = monthlyText,
-                            onValueChange = { monthlyText = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                            label = { Text("每月生活费预算 (¥)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedTextField(
-                                value = stage1Text,
-                                onValueChange = { stage1Text = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                label = { Text("1–15 号 (¥)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = stage2Text,
-                                onValueChange = { stage2Text = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                label = { Text("16–31 号 (¥)") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.weight(1f)
-                            )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(c.brand.p800),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BrandReceiptPieLogo(brandColor = c.brand.p800, modifier = Modifier.size(30.dp))
                         }
-                        Text("进入「设置 → 预算」后可继续添加或删减更多阶段", fontSize = 11.sp, color = c.textSecondary)
+                        Text("简易账本", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                     }
-                }
-
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("上月结余是否结转到下月？", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                    SegmentedPills(
-                        options = listOf("none" to "不结转", "positive" to "仅正结转", "all" to "正负都转"),
-                        selected = carryMode,
-                        onSelect = { carryMode = it }
-                    )
                     Text(
-                        when (carryMode) {
-                            "positive" -> "省下的钱留到下月用，超支不扣除下月预算"
-                            "all" -> "省下或超支都会累计滚入下月"
-                            else -> "每月独立计算预算，简单清晰"
-                        },
-                        fontSize = 11.sp,
-                        color = c.textSecondary
+                        "跳过",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.textSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
 
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "欢迎使用",
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = c.textPrimary,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+
+                // 外观模式
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardFill)
+                        .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
-                            Text("每天定时提醒记账吗？", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
-                            Text("纯本地通知，零联网不耗电", fontSize = 11.sp, color = c.textSecondary)
-                        }
-                        Switch(checked = remEnabled, onCheckedChange = { remEnabled = it })
-                    }
-                    var showQuickTimePicker by remember { mutableStateOf(false) }
-                    if (showQuickTimePicker) {
-                        RoundedTimePickerDialog(
-                            initialHour = remHour,
-                            initialMinute = remMinute,
-                            onDismiss = { showQuickTimePicker = false },
-                            onConfirm = { h, min ->
-                                remHour = h
-                                remMinute = min
-                                showQuickTimePicker = false
-                            }
-                        )
-                    }
-                    if (remEnabled) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(c.subtleBg)
-                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                    showQuickTimePicker = true
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("提醒时间", fontSize = 13.sp, color = c.textSecondary)
+                        Text("外观模式", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                        Surface(shape = RoundedCornerShape(999.dp), color = badgeBg) {
                             Text(
-                                String.format(Locale.US, "%02d:%02d ›", remHour, remMinute),
-                                fontSize = 14.sp,
+                                when (state.themeMode) {
+                                    "light" -> "浅色"
+                                    "dark" -> "深色"
+                                    else -> "跟随系统"
+                                },
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (c.isDark) Color.White else c.brand.p700
+                                color = badgeFg,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    SegmentedPills(
+                        options = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色"),
+                        selected = state.themeMode,
+                        onSelect = onThemeModeChange
+                    )
+                }
+
+                // 主题色
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardFill)
+                        .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("主题色", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                        Surface(shape = RoundedCornerShape(999.dp), color = badgeBg) {
+                            Text(
+                                selectedPalette.label,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = badgeFg,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        THEME_PALETTES.forEach { pal ->
+                            val selected = pal.key == state.themeColor
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 34.dp else 30.dp)
+                                    .clip(CircleShape)
+                                    .background(pal.p600)
+                                    .then(
+                                        if (selected) Modifier.border(
+                                            2.5.dp,
+                                            if (c.isDark) Color.White else Color(0xFF141A24),
+                                            CircleShape
+                                        ) else Modifier
+                                    )
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                        onThemeColorChange(pal.key)
+                                    }
                             )
                         }
                     }
                 }
+
+                // 每月预算
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardFill)
+                        .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("每月预算", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                    OutlinedTextField(
+                        value = monthlyText,
+                        onValueChange = { monthlyText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        prefix = { Text("¥ ", fontWeight = FontWeight.Bold, color = c.textPrimary) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                // 每日记账提醒
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(cardFill)
+                        .border(1.dp, cardBorder, RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { if (remEnabled) showQuickTimePicker = true }
+                        ) {
+                            Text("每日记账提醒", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                            Text(
+                                if (remEnabled) String.format(Locale.US, "每天 %02d:%02d", remHour, remMinute) else "已关闭",
+                                fontSize = 11.5.sp,
+                                color = c.textSecondary
+                            )
+                        }
+                        Switch(checked = remEnabled, onCheckedChange = { remEnabled = it })
+                    }
+                }
+            }
+
+            if (showQuickTimePicker) {
+                RoundedTimePickerDialog(
+                    initialHour = remHour,
+                    initialMinute = remMinute,
+                    onDismiss = { showQuickTimePicker = false },
+                    onConfirm = { h, min ->
+                        remHour = h
+                        remMinute = min
+                        showQuickTimePicker = false
+                    }
+                )
             }
 
             Button(
                 onClick = {
                     val m = monthlyText.toDoubleOrNull()?.takeIf { it > 0 } ?: 2000.0
-                    val a1 = stage1Text.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1000.0
-                    val a2 = stage2Text.toDoubleOrNull()?.coerceAtLeast(0.0) ?: 1000.0
-                    val stages = listOf(
-                        BudgetStage("st1", "1-15号", 1, 15, a1),
-                        BudgetStage("st2", "16-31号", 16, 31, a2)
-                    )
-                    onSave(bMode, if (bMode == "staged") a1 + a2 else m, stages, carryMode, remEnabled, remHour, remMinute)
+                    onSave(m, remEnabled, remHour, remMinute)
                 },
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.brand.p700),
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = c.brand.p800),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(50.dp)
             ) {
-                Text("开始记账", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Color.White)
+                Text("开始引导", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Color.White)
             }
         }
     }
@@ -672,6 +860,8 @@ fun TransactionEditorSheet(
     var date by remember(editing, ocrPrefill) { mutableStateOf(ocrPrefill?.date ?: editing?.date ?: todayDateStr()) }
     var method by remember(editing, ocrPrefill) { mutableStateOf(ocrPrefill?.method ?: editing?.method ?: "微信支付") }
     var note by remember(editing, ocrPrefill) { mutableStateOf(ocrPrefill?.merchant ?: editing?.note ?: "") }
+    var offsetTargetId by remember(editing, ocrPrefill) { mutableStateOf(editing?.offsetTargetId ?: "") }
+    var showOffsetPicker by remember { mutableStateOf(false) }
     val cats = remember(state.customCategories, txType) { getAllCategories(state, txType) }
     var selectedCat by remember(editing, ocrPrefill, txType) {
         mutableStateOf(
@@ -994,6 +1184,140 @@ fun TransactionEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
+            if (txType == "income") {
+                val linkedExp = remember(offsetTargetId, state.transactions) {
+                    if (offsetTargetId.isNotBlank()) state.transactions.firstOrNull { it.id == offsetTargetId } else null
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (linkedExp != null) c.brand.p500.copy(alpha = if (c.isDark) 0.20f else 0.12f) else c.subtleBg,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            showOffsetPicker = true
+                        }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (linkedExp != null) "AA 冲抵已关联" else "冲抵某笔 AA 支出（可选）",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (linkedExp != null) (if (c.isDark) Color.White else c.brand.p700) else c.textPrimary
+                            )
+                            Text(
+                                if (linkedExp != null) {
+                                    "${linkedExp.date} · ${linkedExp.note.ifBlank { linkedExp.category }}（原付 ${formatMoney(linkedExp.amount)}）"
+                                } else {
+                                    "收到转账/回款时，关联原支出避免虚增收支"
+                                },
+                                fontSize = 10.sp,
+                                color = c.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (linkedExp != null) {
+                            TextButton(onClick = { offsetTargetId = "" }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
+                                Text("取消关联", fontSize = 11.sp, color = c.expenseRed, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+
+
+    if (showOffsetPicker) {
+        var offsetSearch by remember { mutableStateOf("") }
+        val allExpenses = remember(state.transactions, editing) {
+            state.transactions
+                .filter { it.type == "expense" && it.id != editing?.id }
+                .sortedByDescending { it.date }
+        }
+        val filteredExpenses = remember(allExpenses, offsetSearch) {
+            val kw = offsetSearch.trim().lowercase(Locale.ROOT)
+            val base = if (kw.isEmpty()) allExpenses else allExpenses.filter { exp ->
+                exp.note.lowercase(Locale.ROOT).contains(kw) ||
+                    exp.category.lowercase(Locale.ROOT).contains(kw) ||
+                    exp.date.contains(kw) ||
+                    String.format(Locale.US, "%.2f", exp.amount).contains(kw)
+            }
+            base.take(80)
+        }
+        AlertDialog(
+            onDismissRequest = { showOffsetPicker = false },
+            containerColor = c.cardBg,
+            title = { Text("选择要冲抵的支出", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = offsetSearch,
+                        onValueChange = { offsetSearch = it },
+                        placeholder = { Text("搜索商家、分类、日期或金额", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (offsetSearch.isNotEmpty()) {
+                                IconButton(onClick = { offsetSearch = "" }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "清空", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Column(
+                        modifier = Modifier.heightIn(max = 310.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (filteredExpenses.isEmpty()) {
+                            Text(
+                                if (offsetSearch.isBlank()) "暂无可关联的支出记录" else "未找到匹配的支出记录",
+                                fontSize = 12.sp,
+                                color = c.textSecondary,
+                                modifier = Modifier.padding(vertical = 8.dp)
+                            )
+                        } else {
+                            filteredExpenses.forEach { exp ->
+                            val selected = exp.id == offsetTargetId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) c.brand.p500.copy(alpha = if (c.isDark) 0.24f else 0.14f) else c.subtleBg)
+                                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                        offsetTargetId = exp.id
+                                        showOffsetPicker = false
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(exp.note.ifBlank { exp.category }, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${exp.date} · ${exp.category}", fontSize = 10.sp, color = c.textSecondary)
+                                }
+                                Text(formatMoney(exp.amount), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.expenseRed)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showOffsetPicker = false }) {
+                    Text("关闭", fontWeight = FontWeight.Bold, color = c.brand.p600)
+                }
+            }
+        )
+    }
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 if (editing != null) {
                     OutlinedButton(
@@ -1016,7 +1340,8 @@ fun TransactionEditorSheet(
                             category = selectedCat,
                             date = date,
                             method = method,
-                            note = note.trim()
+                            note = note.trim(),
+                            offsetTargetId = if (txType == "income") offsetTargetId else ""
                         )
                         val kw = if (editing != null && editing.category != selectedCat && note.trim().isNotEmpty()) note.trim() else null
                         onSave(item, kw)
@@ -1821,218 +2146,189 @@ private data class GuideFeatureItem(
     val desc: String
 )
 
+data class SpotlightStep(
+    val page: String,
+    val key: String,
+    val title: String,
+    val desc: String,
+    val cornerDp: Float,
+    val padDp: Float,
+    val tooltipBelow: Boolean
+)
+
 @Composable
-fun FeatureGuideOverlay(
-    isFirstLaunch: Boolean,
+fun SpotlightGuideOverlay(
+    targets: Map<String, Rect>,
+    onSwitchTab: (String) -> Unit,
+    onScrollStats: (Int) -> Unit = {},
     onFinish: () -> Unit
 ) {
     val c = LocalLedgerColors.current
-    val items = remember {
+    val density = LocalDensity.current
+    val steps = remember {
         listOf(
-            GuideFeatureItem(
-                icon = Icons.Outlined.VerifiedUser,
-                accent = Color(0xFF5A9A78),
-                title = "纯本地离线",
-                tag = "零联网",
-                desc = "无账号、无广告、无联网权限，数据只存在手机本地"
-            ),
-            GuideFeatureItem(
-                icon = Icons.Outlined.Image,
-                accent = Color(0xFF5A80B8),
-                title = "导图识别",
-                tag = "付款/收款",
-                desc = "点「+」快速记一笔，或点搜索框旁的「导图」上传微信/支付宝截图识别"
-            ),
-            GuideFeatureItem(
-                icon = Icons.Outlined.CalendarMonth,
-                accent = Color(0xFF8E7DB8),
-                title = "月历净收支",
-                tag = "左滑删单",
-                desc = "点右上角月份看日历净收支，左滑删单、点饼图看明细"
-            ),
-            GuideFeatureItem(
-                icon = Icons.Outlined.Download,
-                accent = Color(0xFFC98A54),
-                title = "一键导入",
-                tag = "自动同步",
-                desc = "支持微信 xlsx / 支付宝 csv，改一次自动同步同商家历史"
-            )
+            SpotlightStep("home", "month", "月历净收支", "点月份打开日历视图，查看每天净收支和明细。", 12f, 6f, true),
+            SpotlightStep("home", "ocr", "图片导入", "导入账单截图自动识图填单，改错一次就会记住商家规则。", 16f, 6f, true),
+            SpotlightStep("home", "plus", "记一笔", "点开记账弹窗，记录日常支出或收入。", 22f, 8f, false),
+            SpotlightStep("stats", "donut", "支出分布", "点环形色块或下方图例，直接打开该分类当月明细。", 24f, 4f, true),
+            SpotlightStep("stats", "ranks", "分类与商家排行", "点任意分类或商家，直接跳进对应付款明细。", 24f, 4f, false)
         )
     }
+    var stepIdx by remember { mutableIntStateOf(0) }
+    val step = steps[stepIdx]
 
-    val glowTop = lerp(c.brand.p500, Color.White, if (c.isDark) 0.15f else 0.35f)
-    Box(
+    LaunchedEffect(step.key) {
+        onSwitchTab(step.page)
+        if (step.key == "donut") {
+            onScrollStats(0)
+        } else if (step.key == "ranks") {
+            delay(80)
+            onScrollStats(1)
+        }
+    }
+
+    val scrimColor = if (c.isDark) Color(0xB8060A12) else Color(0x8F0F172A)
+    val ttBg = if (c.isDark) Color(0xF51D2736) else Color(0xFAFFFFFF)
+    val ttBorder = if (c.isDark) Color.White.copy(alpha = 0.18f) else Color(0x240F172A)
+    val ttTitle = if (c.isDark) Color.White else Color(0xFF141A24)
+    val ttDesc = if (c.isDark) Color(0xFFD8E0EA) else Color(0xFF334155)
+    val badgeBg = if (c.isDark) c.brand.p500.copy(alpha = 0.28f) else lerp(c.brand.p600, Color.White, 0.84f)
+    val badgeFg = if (c.isDark) Color(0xFFCFE1FF) else c.brand.p800
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(c.pageBg)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { /* consume taps */ }
     ) {
-        // Soft Morandi ambient radial glow backdrop
+        val screenW = constraints.maxWidth.toFloat()
+        val screenH = constraints.maxHeight.toFloat()
+        val padPx = with(density) { step.padDp.dp.toPx() }
+        val rawRect = targets[step.key]
+        val navSafeBottom = with(density) { 104.dp.toPx() }
+        val holeBottomLimit = if (step.key == "ranks" || step.key == "donut") screenH - navSafeBottom else screenH - 4f
+        val holeRect = if (rawRect != null && !rawRect.isEmpty) {
+            val topVal = (rawRect.top - padPx).coerceAtLeast(4f)
+            val botVal = (rawRect.bottom + padPx).coerceAtMost(holeBottomLimit).coerceAtLeast(topVal + with(density) { 48.dp.toPx() })
+            Rect(
+                left = (rawRect.left - padPx).coerceAtLeast(4f),
+                top = topVal,
+                right = (rawRect.right + padPx).coerceAtMost(screenW - 4f),
+                bottom = botVal
+            )
+        } else {
+            when (step.key) {
+                "month" -> Rect(screenW * 0.58f, screenH * 0.06f, screenW * 0.88f, screenH * 0.12f)
+                "ocr" -> Rect(screenW * 0.72f, screenH * 0.36f, screenW * 0.94f, screenH * 0.43f)
+                "plus" -> Rect(screenW * 0.30f, screenH * 0.86f, screenW * 0.46f, screenH * 0.94f)
+                "donut" -> Rect(screenW * 0.04f, screenH * 0.14f, screenW * 0.96f, screenH * 0.52f)
+                else -> Rect(screenW * 0.04f, screenH * 0.54f, screenW * 0.96f, screenH * 0.84f)
+            }
+        }
+        val radiusPx = with(density) { step.cornerDp.dp.toPx() }
+
+        // Pure vector EvenOdd cutout — zero BlendMode.Clear, zero GPU black box
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(c.brand.p500.copy(alpha = if (c.isDark) 0.34f else 0.24f), Color.Transparent),
-                    center = Offset(size.width * 0.86f, size.height * 0.10f),
-                    radius = size.width * 0.78f
-                ),
-                center = Offset(size.width * 0.86f, size.height * 0.10f),
-                radius = size.width * 0.78f
+            val path = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRect(Rect(0f, 0f, size.width, size.height))
+                addRoundRect(RoundRect(holeRect, CornerRadius(radiusPx, radiusPx)))
+            }
+            drawPath(path, color = scrimColor)
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.88f),
+                topLeft = Offset(holeRect.left, holeRect.top),
+                size = androidx.compose.ui.geometry.Size(holeRect.width, holeRect.height),
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                style = Stroke(width = 2.5.dp.toPx())
             )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glowTop.copy(alpha = if (c.isDark) 0.20f else 0.28f), Color.Transparent),
-                    center = Offset(size.width * 0.12f, size.height * 0.26f),
-                    radius = size.width * 0.68f
-                ),
-                center = Offset(size.width * 0.12f, size.height * 0.26f),
-                radius = size.width * 0.68f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(c.brand.p700.copy(alpha = if (c.isDark) 0.22f else 0.12f), Color.Transparent),
-                    center = Offset(size.width * 0.55f, size.height * 0.92f),
-                    radius = size.width * 0.85f
-                ),
-                center = Offset(size.width * 0.55f, size.height * 0.92f),
-                radius = size.width * 0.85f
-            )
+        }
+
+        val tooltipOffsetY = with(density) {
+            val gapPx = 16.dp.toPx()
+            val estHeightPx = 154.dp.toPx()
+            val spaceBelow = screenH - holeRect.bottom - 104.dp.toPx()
+            val preferBelow = if (step.key == "ranks") spaceBelow >= estHeightPx else step.tooltipBelow
+            if (preferBelow) {
+                (holeRect.bottom + gapPx).coerceAtMost(screenH - estHeightPx - 104.dp.toPx()).coerceAtLeast(48.dp.toPx()).toDp()
+            } else {
+                (holeRect.top - estHeightPx - gapPx).coerceAtLeast(48.dp.toPx()).toDp()
+            }
         }
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .offset(y = tooltipOffsetY)
+                .clip(RoundedCornerShape(18.dp))
+                .background(ttBg)
+                .border(1.dp, ttBorder, RoundedCornerShape(18.dp))
+                .padding(horizontal = 15.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                // Top bar with skip
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(c.brand.p700),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            BrandReceiptPieLogo(brandColor = c.brand.p700, modifier = Modifier.size(30.dp))
-                        }
-                        Text("简易账本", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
-                    }
-                    Surface(
-                        onClick = onFinish,
-                        shape = RoundedCornerShape(999.dp),
-                        color = if (c.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
-                    ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(step.title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = ttTitle)
+                Surface(shape = RoundedCornerShape(999.dp), color = badgeBg) {
+                    Text(
+                        "${stepIdx + 1} / ${steps.size}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeFg,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                    )
+                }
+            }
+            Text(step.desc, fontSize = 12.5.sp, lineHeight = 19.sp, color = ttDesc)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "跳过",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = c.textSecondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onFinish() }
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (stepIdx > 0) {
                         Text(
-                            if (isFirstLaunch) "跳过" else "关闭",
+                            "上一步",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = c.textSecondary,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                                    stepIdx--
+                                }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = {
+                            if (stepIdx < steps.lastIndex) stepIdx++ else onFinish()
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = c.brand.p800
+                    ) {
+                        Text(
+                            if (stepIdx == steps.lastIndex) "开始使用" else "下一步",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                         )
                     }
                 }
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        "欢迎使用简易账本",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = c.textPrimary
-                    )
-                    Text(
-                        "轻量、私密、为日常记账而设计",
-                        fontSize = 13.sp,
-                        color = c.textSecondary
-                    )
-                }
-
-                // 4 Translucent Feature Cards (B-style)
-                Column(verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                    items.forEach { item ->
-                        val cardFill = if (c.isDark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.68f)
-                        val cardStroke = if (c.isDark) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.90f)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(cardFill)
-                                .border(1.dp, cardStroke, RoundedCornerShape(20.dp))
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(item.accent.copy(alpha = if (c.isDark) 0.24f else 0.14f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    item.icon,
-                                    contentDescription = null,
-                                    tint = if (c.isDark) lerp(item.accent, Color.White, 0.35f) else item.accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        item.title,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = c.textPrimary
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(999.dp),
-                                        color = item.accent.copy(alpha = if (c.isDark) 0.22f else 0.12f)
-                                    ) {
-                                        Text(
-                                            item.tag,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (c.isDark) lerp(item.accent, Color.White, 0.4f) else item.accent,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    item.desc,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                    color = c.textSecondary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            Button(
-                onClick = onFinish,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = c.brand.p700),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp)
-            ) {
-                Text(
-                    if (isFirstLaunch) "开始使用" else "我知道了",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
             }
         }
     }

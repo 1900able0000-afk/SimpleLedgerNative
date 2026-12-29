@@ -31,6 +31,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -42,6 +43,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.outlined.*
@@ -50,7 +52,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.lerp
@@ -65,6 +69,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -103,6 +115,10 @@ class MainActivity : ComponentActivity() {
     private val createCsvLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) onCsvExportRequested?.invoke(uri)
     }
+    private var onXlsxExportRequested: ((Uri) -> Unit)? = null
+    private val createXlsxLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
+        if (uri != null) onXlsxExportRequested?.invoke(uri)
+    }
     private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
     private val openBillCsvLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onBillCsvImportRequested?.invoke(uri)
@@ -122,11 +138,16 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var state by remember { mutableStateOf(initial) }
-            var showWelcome by remember { mutableStateOf(isFresh) }
+            var showWelcome by remember { mutableStateOf(true) }
             var showFeatureGuide by remember { mutableStateOf(isFresh) }
-            var guideFromFresh by remember { mutableStateOf(isFresh) }
             var showQuickSetup by remember { mutableStateOf(isFresh) }
-            var welcomeProgress by remember { mutableStateOf(if (isFresh) 0f else 1f) }
+            val setupLiftProgress = remember { Animatable(if (isFresh) 0f else 1f) }
+            val guideTargets = remember { mutableStateMapOf<String, Rect>() }
+            var requestedTab by remember { mutableStateOf<String?>(null) }
+            var requestedTabNonce by remember { mutableIntStateOf(0) }
+            var statsScrollTarget by remember { mutableIntStateOf(0) }
+            var statsScrollNonce by remember { mutableIntStateOf(0) }
+            val scope = rememberCoroutineScope()
 
             fun updateState(newState: LedgerState) {
                 state = newState
@@ -136,21 +157,40 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun liftSetupCard(launchGuide: Boolean) {
+                if (launchGuide) {
+                    showFeatureGuide = true
+                    requestedTab = "home"
+                    requestedTabNonce++
+                }
+                scope.launch {
+                    setupLiftProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 200f)
+                    )
+                    showQuickSetup = false
+                }
+            }
+
             SimpleLedgerTheme(themeMode = state.themeMode, themeColorKey = state.themeColor) {
                 val rootColors = LocalLedgerColors.current
                 Box(modifier = Modifier.fillMaxSize().background(rootColors.pageBg)) {
-                    val p = if (showWelcome) welcomeProgress else 1f
+                    val p = setupLiftProgress.value.coerceIn(0f, 1.15f)
+                    val pClamped = p.coerceIn(0f, 1f)
+                    var appBoxCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val sc = 0.92f + 0.08f * p
+                                val sc = 0.95f + 0.05f * p
                                 scaleX = sc
                                 scaleY = sc
-                                translationY = (1f - p) * 44.dp.toPx()
-                                alpha = 0.65f + 0.35f * p
-                                shape = RoundedCornerShape(((1f - p) * 28f).dp)
-                                clip = p < 0.999f
+                                translationY = (1f - p) * 20.dp.toPx()
+                                shape = RoundedCornerShape(((1f - pClamped) * 28f).dp)
+                                clip = showQuickSetup && pClamped < 0.999f
+                            }
+                            .onGloballyPositioned { coords ->
+                                appBoxCoords = coords
                             }
                     ) {
                         SimpleLedgerApp(
@@ -192,12 +232,25 @@ class MainActivity : ComponentActivity() {
                                     contentResolver.openOutputStream(uri)?.use { os ->
                                         os.write(store.exportCsv(state).toByteArray(Charsets.UTF_8))
                                     }
-                                    Toast.makeText(this@MainActivity, "Excel/CSV 账单已导出", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(this@MainActivity, "CSV 账单已导出", Toast.LENGTH_SHORT).show()
                                 } catch (_: Exception) {
                                     Toast.makeText(this@MainActivity, "导出失败", Toast.LENGTH_SHORT).show()
                                 }
                             }
                             createCsvLauncher.launch("简易账本账单_${todayDateStr()}.csv")
+                        },
+                        onLaunchExportXlsx = {
+                            onXlsxExportRequested = { uri ->
+                                try {
+                                    contentResolver.openOutputStream(uri)?.use { os ->
+                                        os.write(store.exportXlsx(state))
+                                    }
+                                    Toast.makeText(this@MainActivity, "Excel (.xlsx) 账单已导出", Toast.LENGTH_SHORT).show()
+                                } catch (_: Exception) {
+                                    Toast.makeText(this@MainActivity, "导出失败", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                            createXlsxLauncher.launch("简易账本账单_${todayDateStr()}.xlsx")
                         },
                         onLaunchImportCsv = {
                             onBillCsvImportRequested = { uri ->
@@ -227,17 +280,48 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onReplayWelcome = {
-                            welcomeProgress = 0f
-                            guideFromFresh = true
+                            scope.launch { setupLiftProgress.snapTo(0f) }
                             showQuickSetup = true
                             showFeatureGuide = true
                             showWelcome = true
                         },
                         onOpenGuide = {
-                            guideFromFresh = false
+                            requestedTab = "home"
+                            requestedTabNonce++
                             showFeatureGuide = true
+                        },
+                        externalTabRequest = requestedTab,
+                        externalTabNonce = requestedTabNonce,
+                        statsScrollTarget = statsScrollTarget,
+                        statsScrollNonce = statsScrollNonce,
+                        onGuideTarget = { key, targetCoords ->
+                            val rootCoords = appBoxCoords
+                            if (rootCoords != null && rootCoords.isAttached && targetCoords.isAttached) {
+                                guideTargets[key] = rootCoords.localBoundingBoxOf(targetCoords, clipBounds = false)
+                            }
                         }
                     )
+                        // Spotlight guide shares the exact same coordinate space & rise animation as SimpleLedgerApp
+                        if (showFeatureGuide) {
+                            SpotlightGuideOverlay(
+                                targets = guideTargets,
+                                onSwitchTab = { tab ->
+                                    requestedTab = tab
+                                    requestedTabNonce++
+                                },
+                                onScrollStats = { idx ->
+                                    statsScrollTarget = idx
+                                    statsScrollNonce++
+                                },
+                                onFinish = {
+                                    showFeatureGuide = false
+                                    statsScrollTarget = 0
+                                    statsScrollNonce++
+                                    requestedTab = "home"
+                                    requestedTabNonce++
+                                }
+                            )
+                        }
                     }
 
                     if (showQuickSetup) {
@@ -245,58 +329,47 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    val p2 = if (showWelcome) welcomeProgress else 1f
-                                    val sc = 0.94f + 0.06f * p2
-                                    scaleX = sc
-                                    scaleY = sc
-                                    translationY = (1f - p2) * 32.dp.toPx()
-                                    alpha = 0.72f + 0.28f * p2
+                                    // Full-width solid Apple-card lift upward — zero side gap, zero fade-out
+                                    translationY = -setupLiftProgress.value * size.height * 1.06f
+                                    shape = RoundedCornerShape(
+                                        bottomStart = (setupLiftProgress.value.coerceIn(0f, 1f) * 28f).dp,
+                                        bottomEnd = (setupLiftProgress.value.coerceIn(0f, 1f) * 28f).dp
+                                    )
+                                    clip = setupLiftProgress.value > 0.001f
                                 }
                         ) {
                             QuickSetupSheet(
-                            state = state,
-                            onDismiss = {
-                                showQuickSetup = false
-                                updateState(state.copy(welcomed = true))
-                            },
-                                onSave = { bMode, budget, stages, carryMode, remEnabled, remHour, remMinute ->
-                                showQuickSetup = false
-                                if (remEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                                scheduleDailyReminder(this@MainActivity, remEnabled, remHour, remMinute)
-                                updateState(
-                                    state.copy(
-                                        budgetMode = bMode,
-                                        budget = budget,
-                                        budgetStages = stages,
-                                        carryoverMode = carryMode,
-                                        reminderEnabled = remEnabled,
-                                        reminderHour = remHour,
-                                        reminderMinute = remMinute,
-                                        welcomed = true
+                                state = state,
+                                onThemeModeChange = { mode -> updateState(state.copy(themeMode = mode)) },
+                                onThemeColorChange = { colorKey -> updateState(state.copy(themeColor = colorKey)) },
+                                onDismiss = {
+                                    updateState(state.copy(welcomed = true))
+                                    liftSetupCard(launchGuide = false)
+                                    showFeatureGuide = false
+                                },
+                                onSave = { budget, remEnabled, remHour, remMinute ->
+                                    if (remEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                    scheduleDailyReminder(this@MainActivity, remEnabled, remHour, remMinute)
+                                    updateState(
+                                        state.copy(
+                                            budget = budget,
+                                            reminderEnabled = remEnabled,
+                                            reminderHour = remHour,
+                                            reminderMinute = remMinute,
+                                            welcomed = true
+                                        )
                                     )
-                                )
-                                Toast.makeText(this@MainActivity, "已保存初始设置", Toast.LENGTH_SHORT).show()
-                            }
-                        )
+                                    liftSetupCard(launchGuide = true)
+                                }
+                            )
                         }
-                    }
-
-                    if (showFeatureGuide) {
-                        FeatureGuideOverlay(
-                            isFirstLaunch = guideFromFresh,
-                            onFinish = {
-                                showFeatureGuide = false
-                            }
-                        )
                     }
 
                     if (showWelcome) {
                         WelcomeSplashOverlay(
-                            onProgress = { progress -> welcomeProgress = progress },
                             onFinish = {
-                                welcomeProgress = 1f
                                 showWelcome = false
                             }
                         )
@@ -366,7 +439,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun SimpleLedgerApp(
     state: LedgerState,
@@ -375,11 +448,17 @@ fun SimpleLedgerApp(
     onLaunchExportJson: () -> Unit,
     onLaunchImportJson: () -> Unit,
     onLaunchExportCsv: () -> Unit,
+    onLaunchExportXlsx: () -> Unit,
     onLaunchImportCsv: () -> Unit,
     onReclassifyAll: () -> Int,
     onRequestNotifPermission: () -> Unit,
     onReplayWelcome: () -> Unit,
-    onOpenGuide: () -> Unit
+    onOpenGuide: () -> Unit,
+    externalTabRequest: String? = null,
+    externalTabNonce: Int = 0,
+    statsScrollTarget: Int = 0,
+    statsScrollNonce: Int = 0,
+    onGuideTarget: (String, LayoutCoordinates) -> Unit = { _, _ -> }
 ) {
     val c = LocalLedgerColors.current
     val ctx = LocalContext.current
@@ -399,6 +478,8 @@ fun SimpleLedgerApp(
     var actionTargetTx by remember { mutableStateOf<TransactionItem?>(null) }
     var showCustomCatSheet by remember { mutableStateOf(false) }
     var showCalendarSheet by remember { mutableStateOf(false) }
+    var budgetScrollTrigger by remember { mutableIntStateOf(0) }
+    var showExportDialog by remember { mutableStateOf(false) }
     var customCatType by remember { mutableStateOf("expense") }
     var bannerToast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(bannerToast) {
@@ -409,11 +490,19 @@ fun SimpleLedgerApp(
     }
 
     val monthKey = String.format(Locale.US, "%04d-%02d", viewYear, viewMonth + 1)
+    val offsetSumByTarget = remember(state.transactions) {
+        state.transactions
+            .filter { it.type == "income" && it.offsetTargetId.isNotBlank() }
+            .groupBy { it.offsetTargetId }
+            .mapValues { e -> e.value.sumOf { it.amount } }
+    }
+    fun netExpense(t: TransactionItem): Double = maxOf(0.0, t.amount - (offsetSumByTarget[t.id] ?: 0.0))
+
     val monthTx = remember(state.transactions, monthKey) {
         state.transactions.filter { it.date.startsWith(monthKey) }
     }
-    val expenseSum = remember(monthTx) { monthTx.filter { it.type == "expense" }.sumOf { it.amount } }
-    val incomeSum = remember(monthTx) { monthTx.filter { it.type == "income" }.sumOf { it.amount } }
+    val expenseSum = remember(monthTx, offsetSumByTarget) { monthTx.filter { it.type == "expense" }.sumOf { netExpense(it) } }
+    val incomeSum = remember(monthTx) { monthTx.filter { it.type == "income" && it.offsetTargetId.isBlank() }.sumOf { it.amount } }
     val balance = incomeSum - expenseSum
     val prevCarry = remember(state.transactions, viewYear, viewMonth, state.carryoverMode) {
         computeCarryover(state.transactions, viewYear, viewMonth, state.carryoverMode)
@@ -444,7 +533,7 @@ fun SimpleLedgerApp(
         activeBudget = stage.amount
         activeUsed = monthTx.filter {
             it.type == "expense" && (it.date.drop(8).take(2).toIntOrNull() ?: 1) in stage.startDay..stage.endDay
-        }.sumOf { it.amount }
+        }.sumOf { netExpense(it) }
         daysLeft = maxOf(1, minOf(lastDay, stage.endDay) - refDay + 1)
         budgetTitle = "${stage.label} (${stage.startDay}–${minOf(lastDay, stage.endDay)}日)"
     } else {
@@ -486,35 +575,49 @@ fun SimpleLedgerApp(
 
     Box(modifier = Modifier.fillMaxSize().background(c.pageBg)) {
         // Subtle theme-colored ambient radial glow backdrop (bg-ambient)
-        val ambientGlow = lerp(c.brand.p500, Color.White, if (c.isDark) 0.14f else 0.34f)
+        val ambientGlow = lerp(c.brand.p500, Color.White, if (c.isDark) 0.18f else 0.32f)
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(c.brand.p500.copy(alpha = if (c.isDark) 0.24f else 0.18f), Color.Transparent),
-                    center = Offset(size.width * 0.84f, size.height * 0.08f),
-                    radius = size.width * 0.68f
+                    colors = listOf(c.brand.p500.copy(alpha = if (c.isDark) 0.36f else 0.22f), Color.Transparent),
+                    center = Offset(size.width * 0.82f, size.height * 0.07f),
+                    radius = size.width * 0.78f
                 ),
-                center = Offset(size.width * 0.84f, size.height * 0.08f),
-                radius = size.width * 0.68f
+                center = Offset(size.width * 0.82f, size.height * 0.07f),
+                radius = size.width * 0.78f
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(ambientGlow.copy(alpha = if (c.isDark) 0.12f else 0.20f), Color.Transparent),
-                    center = Offset(size.width * 0.12f, size.height * 0.24f),
-                    radius = size.width * 0.60f
+                    colors = listOf(ambientGlow.copy(alpha = if (c.isDark) 0.22f else 0.24f), Color.Transparent),
+                    center = Offset(size.width * 0.10f, size.height * 0.25f),
+                    radius = size.width * 0.70f
                 ),
-                center = Offset(size.width * 0.12f, size.height * 0.24f),
-                radius = size.width * 0.60f
+                center = Offset(size.width * 0.10f, size.height * 0.25f),
+                radius = size.width * 0.70f
             )
         }
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to c.pageBg.copy(alpha = 0.99f),
+                                0.78f to c.pageBg.copy(alpha = 0.93f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                    )
+            ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .heightIn(min = 48.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -540,7 +643,10 @@ fun SimpleLedgerApp(
                         Surface(
                             onClick = { showCalendarSheet = true },
                             shape = RoundedCornerShape(10.dp),
-                            color = c.cardBg
+                            color = c.cardBg,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                if (activeTab == "home") onGuideTarget("month", coords)
+                            }
                         ) {
                             Text(
                                 "${viewYear}年${viewMonth + 1}月",
@@ -558,6 +664,7 @@ fun SimpleLedgerApp(
                     }
                 }
             }
+            }
         },
     ) { padding ->
         var visitedStats by remember { mutableStateOf(false) }
@@ -566,11 +673,13 @@ fun SimpleLedgerApp(
             if (activeTab == "stats") visitedStats = true
             if (activeTab == "settings") visitedSettings = true
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
-        ) {
+        LaunchedEffect(externalTabNonce) {
+            if (externalTabRequest != null) {
+                activeTab = externalTabRequest
+            }
+        }
+        val topContentPad = padding.calculateTopPadding()
+        Box(modifier = Modifier.fillMaxSize()) {
             // Keep-alive tab stack: mounted once lazily, toggled on GPU layer with 0ms switch
             Box(
                 modifier = Modifier
@@ -584,51 +693,33 @@ fun SimpleLedgerApp(
                 val grouped = remember(filteredTx) { filteredTx.groupBy { it.date }.toSortedMap(compareByDescending { it }) }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 118.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPad + 4.dp, bottom = 118.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                        // Budget Card (A-1: Enhanced radial-glow ticket-split card)
+                        // Budget Card (135° silky linear gradient ticket-split card with true vector cutout)
                         item {
-                            val glowLight = lerp(c.brand.p500, Color.White, 0.42f)
-                            val darkAnchor = lerp(c.brand.p800, Color.Black, 0.12f)
+                            val darkAnchor = lerp(c.brand.p800, Color.Black, 0.10f)
+                            var budgetNotchY by remember { mutableFloatStateOf(-1f) }
+                            val budgetShape = remember(budgetNotchY) {
+                                TicketCutoutShape(
+                                    topCorner = 26.dp,
+                                    bottomCorner = 26.dp,
+                                    notchRadius = 7.5.dp,
+                                    notchYOffsetsPx = if (budgetNotchY > 0f) listOf(budgetNotchY) else emptyList()
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(26.dp))
-                                    .background(darkAnchor)
+                                    .clip(budgetShape)
+                                    .background(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(c.brand.p600, c.brand.p800),
+                                            start = Offset.Zero,
+                                            end = Offset.Infinite
+                                        )
+                                    )
                             ) {
-                                Canvas(modifier = Modifier.matchParentSize()) {
-                                    // Top-right soft luminous radial glow
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(glowLight.copy(alpha = 0.85f), Color.Transparent),
-                                            center = Offset(size.width * 0.92f, size.height * 0.04f),
-                                            radius = size.width * 0.65f
-                                        ),
-                                        center = Offset(size.width * 0.92f, size.height * 0.04f),
-                                        radius = size.width * 0.65f
-                                    )
-                                    // Mid-tone brand warmth
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(c.brand.p500.copy(alpha = 0.78f), Color.Transparent),
-                                            center = Offset(size.width * 0.52f, size.height * 0.40f),
-                                            radius = size.width * 0.72f
-                                        ),
-                                        center = Offset(size.width * 0.52f, size.height * 0.40f),
-                                        radius = size.width * 0.72f
-                                    )
-                                    // Deep bottom-left anchor
-                                    drawCircle(
-                                        brush = Brush.radialGradient(
-                                            colors = listOf(darkAnchor.copy(alpha = 0.95f), Color.Transparent),
-                                            center = Offset(size.width * 0.06f, size.height * 0.96f),
-                                            radius = size.width * 0.62f
-                                        ),
-                                        center = Offset(size.width * 0.06f, size.height * 0.96f),
-                                        radius = size.width * 0.62f
-                                    )
-                                }
                                 Column(modifier = Modifier.fillMaxWidth()) {
                                     Column(
                                         modifier = Modifier
@@ -643,7 +734,7 @@ fun SimpleLedgerApp(
                                         ) {
                                             Text(budgetTitle, fontSize = 12.sp, color = Color.White.copy(alpha = 0.90f))
                                             Surface(
-                                                onClick = { activeTab = "settings" },
+                                                onClick = { activeTab = "settings"; budgetScrollTrigger++ },
                                                 shape = RoundedCornerShape(999.dp),
                                                 color = Color.White.copy(alpha = 0.20f)
                                             ) {
@@ -690,15 +781,26 @@ fun SimpleLedgerApp(
                                         }
                                     }
 
-                                    // Ticket perforation dashed divider with left/right semicircle notches
+                                    val stubScrim = lerp(darkAnchor, Color(0xFF141418), 0.30f).copy(alpha = 0.34f)
+                                    // Ticket perforation dashed divider (notches cut directly via TicketCutoutShape)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(16.dp)
+                                            .onGloballyPositioned { coords ->
+                                                val b = coords.boundsInParent()
+                                                budgetNotchY = b.top + b.height / 2f
+                                            }
                                     ) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             val cy = size.height / 2f
                                             val r = 7.5.dp.toPx()
+                                            // Start bottom stub scrim right at the dashed line center (zero gap!)
+                                            drawRect(
+                                                color = stubScrim,
+                                                topLeft = Offset(0f, cy),
+                                                size = androidx.compose.ui.geometry.Size(size.width, size.height - cy)
+                                            )
                                             drawLine(
                                                 color = Color.White.copy(alpha = 0.36f),
                                                 start = Offset(r + 6.dp.toPx(), cy),
@@ -706,23 +808,41 @@ fun SimpleLedgerApp(
                                                 strokeWidth = 1.4.dp.toPx(),
                                                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f), 0f)
                                             )
-                                            drawCircle(color = c.pageBg, radius = r, center = Offset(0f, cy))
-                                            drawCircle(color = c.pageBg, radius = r, center = Offset(size.width, cy))
                                         }
                                     }
 
-                                    // Ticket bottom stub with translucent dark scrim
+                                    // Ticket bottom stub: Option 3 asymmetric layout + subtle theme-deep gray scrim (no frosted pill)
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(Color(0xFF0A121E).copy(alpha = 0.18f))
-                                            .padding(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 14.dp),
+                                            .background(stubScrim)
+                                            .padding(start = 19.dp, end = 19.dp, top = 11.dp, bottom = 14.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(modifier = Modifier.fillMaxWidth()) {
-                                            MiniStat("本月支出", formatMoney(expenseSum), Modifier.weight(1f))
-                                            MiniStat("本月收入", formatMoney(incomeSum), Modifier.weight(1f))
-                                            MiniStat("本月结余", (if (balance < 0) "-" else "") + formatMoney(kotlin.math.abs(balance)), Modifier.weight(1f))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                                                Column {
+                                                    Text("本月支出", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
+                                                    Text(formatMoney(expenseSum), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                }
+                                                Column {
+                                                    Text("本月收入", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
+                                                    Text(formatMoney(incomeSum), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                                }
+                                            }
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text("本月结余", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
+                                                Text(
+                                                    (if (balance < 0) "-" else "") + formatMoney(kotlin.math.abs(balance)),
+                                                    fontSize = 17.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = if (balance < 0) Color(0xFFFFE4E8) else Color.White
+                                                )
+                                            }
                                         }
                                         if (state.carryoverMode != "none") {
                                             val totalCarry = if (state.carryoverMode == "positive") maxOf(0.0, prevCarry + balance) else prevCarry + balance
@@ -792,8 +912,16 @@ fun SimpleLedgerApp(
                                                 ctx,
                                                 uri,
                                                 onResult = { res ->
+                                                    val rawM = res.merchant.trim()
+                                                    val aliasedM = state.ocrMerchantAliases[rawM] ?: rawM
+                                                    val learnedCat = state.learnedRules.entries.firstOrNull { (k, _) ->
+                                                        k.isNotBlank() && aliasedM.contains(k, ignoreCase = true)
+                                                    }?.value
                                                     editingTx = null
-                                                    ocrPrefill = res
+                                                    ocrPrefill = res.copy(
+                                                        merchant = aliasedM,
+                                                        hintCategory = learnedCat ?: res.hintCategory
+                                                    )
                                                     showTxSheet = true
                                                     Toast.makeText(ctx, "识别完成，请核对", Toast.LENGTH_SHORT).show()
                                                 },
@@ -803,7 +931,11 @@ fun SimpleLedgerApp(
                                     },
                                     shape = RoundedCornerShape(16.dp),
                                     color = c.cardBg,
-                                    modifier = Modifier.height(52.dp)
+                                    modifier = Modifier
+                                        .height(52.dp)
+                                        .onGloballyPositioned { coords ->
+                                            onGuideTarget("ocr", coords)
+                                        }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp),
@@ -856,15 +988,23 @@ fun SimpleLedgerApp(
                             }
                         } else {
                             item {
-                                Surface(
-                                    shape = RoundedCornerShape(26.dp),
-                                    color = c.cardBg,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
+                                Box(modifier = Modifier.fillMaxWidth()) {
                                     var collapsingFirstDay by remember { mutableStateOf(false) }
+                                    val lastIdx = grouped.entries.size - 1
                                     Column {
                                         grouped.entries.forEachIndexed { idx, (date, dayItems) ->
                                             key(date) {
+                                            val isFirst = idx == 0
+                                            val isLast = idx == lastIdx
+                                            val dayShape = remember(isFirst, isLast) {
+                                                TicketCutoutShape(
+                                                    topCorner = if (isFirst) 26.dp else 0.dp,
+                                                    bottomCorner = if (isLast) 26.dp else 0.dp,
+                                                    notchRadius = 8.dp,
+                                                    notchAtTopEdge = !isFirst,
+                                                    notchAtBottomEdge = !isLast
+                                                )
+                                            }
                                             var isDaySlidingOut by remember(date, dayItems.size) { mutableStateOf(false) }
                                             var isDayHeightCollapsing by remember(date, dayItems.size) { mutableStateOf(false) }
                                             val daySlideProgress by animateFloatAsState(
@@ -877,21 +1017,37 @@ fun SimpleLedgerApp(
                                                 exit = shrinkVertically(tween(durationMillis = 400, easing = FastOutSlowInEasing))
                                             ) {
                                             Column(
-                                                modifier = Modifier.graphicsLayer {
-                                                    translationX = -daySlideProgress * size.width * 1.05f
-                                                    alpha = (1f - (daySlideProgress * 0.85f)).coerceIn(0f, 1f)
-                                                }
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .graphicsLayer {
+                                                        translationX = -daySlideProgress * size.width * 1.05f
+                                                        alpha = (1f - (daySlideProgress * 0.85f)).coerceIn(0f, 1f)
+                                                    }
+                                                    .clip(dayShape)
+                                                    .background(c.cardBg)
                                             ) {
                                             if (idx > 0) {
                                                 AnimatedVisibility(
                                                     visible = !(idx == 1 && collapsingFirstDay),
                                                     exit = fadeOut(tween(220)) + shrinkVertically(tween(260, easing = FastOutSlowInEasing))
                                                 ) {
-                                                    TicketPerforationDivider(notchColor = c.pageBg, dashColor = c.dashedLine)
+                                                    Canvas(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .height(2.dp)
+                                                    ) {
+                                                        drawLine(
+                                                            color = c.dashedLine,
+                                                            start = Offset(14.dp.toPx(), 1.dp.toPx()),
+                                                            end = Offset(size.width - 14.dp.toPx(), 1.dp.toPx()),
+                                                            strokeWidth = 1.4.dp.toPx(),
+                                                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                                                        )
+                                                    }
                                                 }
                                             }
-                                            val dayExp = dayItems.filter { it.type == "expense" }.sumOf { it.amount }
-                                            val dayInc = dayItems.filter { it.type == "income" }.sumOf { it.amount }
+                                            val dayExp = dayItems.filter { it.type == "expense" }.sumOf { netExpense(it) }
+                                            val dayInc = dayItems.filter { it.type == "income" && it.offsetTargetId.isBlank() }.sumOf { it.amount }
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -1063,27 +1219,42 @@ fun SimpleLedgerApp(
                     val catSums = remember(monthExp) {
                         monthExp
                             .groupBy { it.category }
-                            .mapValues { e -> e.value.sumOf { it.amount } }
+                            .mapValues { e -> e.value.sumOf { netExpense(it) } }
                             .entries.sortedByDescending { it.value }
                     }
                     val totalExp = remember(catSums) { catSums.sumOf { it.value } }
 
                     val merchantSums = remember(monthExp) {
                         monthExp
-                            .groupBy { it.note.trim().ifBlank { "未备注" } }
-                            .mapValues { e -> e.value.sumOf { it.amount } to e.value.size }
+                            .groupBy { normalizeMerchantName(it.note) }
+                            .mapValues { e -> e.value.sumOf { netExpense(it) } to e.value.size }
                             .entries.sortedByDescending { it.value.first }
                     }
 
+                    val statsListState = rememberLazyListState()
+                    LaunchedEffect(statsScrollNonce) {
+                        if (statsScrollNonce > 0) {
+                            statsListState.animateScrollToItem(statsScrollTarget.coerceAtLeast(0))
+                        }
+                    }
                     LazyColumn(
+                        state = statsListState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 118.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPad + 10.dp, bottom = 118.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         item {
-                            Surface(shape = RoundedCornerShape(24.dp), color = c.cardBg, modifier = Modifier.fillMaxWidth()) {
+                            Surface(
+                                shape = RoundedCornerShape(24.dp),
+                                color = c.cardBg,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coords ->
+                                        onGuideTarget("donut", coords)
+                                    }
+                            ) {
                                 Column(modifier = Modifier.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("${viewYear}年${viewMonth + 1}月 支出分布（点色块看明细）", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                                    Text("${viewYear}年${viewMonth + 1}月 支出分布", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                                     Spacer(modifier = Modifier.height(14.dp))
                                     Box(
                                         modifier = Modifier
@@ -1147,15 +1318,56 @@ fun SimpleLedgerApp(
                                             Text(formatMoney(totalExp), fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                                         }
                                     }
+                                    if (catSums.isNotEmpty() && totalExp > 0.0) {
+                                        Spacer(modifier = Modifier.height(14.dp))
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            catSums.forEach { (catName, amt) ->
+                                                val col = getCatMeta(state, catName, "expense").color
+                                                val pctVal = ((amt / totalExp) * 100.0).toInt()
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(999.dp))
+                                                        .background(c.subtleBg)
+                                                        .clickable(
+                                                            interactionSource = remember { MutableInteractionSource() },
+                                                            indication = null
+                                                        ) {
+                                                            statsDetailTitle = "$catName · ${viewMonth + 1}月明细"
+                                                            statsDetailItems = monthExp.filter { it.category == catName }.sortedByDescending { it.date }
+                                                        }
+                                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(col))
+                                                    Text("$catName $pctVal%", fontSize = 11.sp, color = c.textPrimary, fontWeight = FontWeight.Medium)
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Text("点击色块或图例查看明细", fontSize = 10.sp, color = c.textSecondary.copy(alpha = 0.65f))
+                                    }
                                 }
                             }
                         }
 
                         if (catSums.isNotEmpty()) {
                             item {
-                                Surface(shape = RoundedCornerShape(24.dp), color = c.cardBg, modifier = Modifier.fillMaxWidth()) {
+                                Surface(
+                                    shape = RoundedCornerShape(24.dp),
+                                    color = c.cardBg,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onGloballyPositioned { coords ->
+                                            onGuideTarget("ranks", coords)
+                                        }
+                                ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text("分类排行（点任意行看明细）", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                                        Text("分类排行", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
                                         catSums.forEach { (name, amt) ->
                                             val meta = getCatMeta(state, name, "expense")
                                             val ratio = if (totalExp > 0) (amt / totalExp).toFloat() else 0f
@@ -1208,7 +1420,7 @@ fun SimpleLedgerApp(
                                                         indication = null
                                                     ) {
                                                         statsDetailTitle = "$merchant · 付款明细"
-                                                        statsDetailItems = monthExp.filter { it.note.trim().ifBlank { "未备注" } == merchant }.sortedByDescending { it.date }
+                                                        statsDetailItems = monthExp.filter { normalizeMerchantName(it.note) == merchant }.sortedByDescending { it.date }
                                                     }
                                                     .padding(vertical = 4.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
@@ -1267,12 +1479,14 @@ fun SimpleLedgerApp(
                         },
                         onExportJson = onLaunchExportJson,
                         onImportJson = onLaunchImportJson,
-                        onExportCsv = onLaunchExportCsv,
+                        onExportCsv = { showExportDialog = true },
                         onImportCsv = onLaunchImportCsv,
                         onReclassifyAll = onReclassifyAll,
                         onRequestNotifPermission = onRequestNotifPermission,
                         onReplayWelcome = onReplayWelcome,
-                        onOpenGuide = onOpenGuide
+                        onOpenGuide = onOpenGuide,
+                        topContentPadding = topContentPad,
+                        budgetScrollTrigger = budgetScrollTrigger
                     )
                 }
             }
@@ -1329,17 +1543,24 @@ fun SimpleLedgerApp(
                     .zIndex(10f)
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Pure opaque white bar with crisp 0.5dp top hairline
-                    Surface(
-                        color = c.cardBg,
-                        shadowElevation = 0.dp,
+                    // Soft upward gradient fade into cardBg (zero hard horizontal divider line)
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
-                            .padding(top = 18.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to Color.Transparent,
+                                        0.24f to c.cardBg.copy(alpha = 0.90f),
+                                        0.42f to c.cardBg,
+                                        1.0f to c.cardBg
+                                    )
+                                )
+                            )
+                            .padding(top = 24.dp)
                     ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            HorizontalDivider(color = c.divider.copy(alpha = 0.55f), thickness = 0.5.dp)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1348,7 +1569,7 @@ fun SimpleLedgerApp(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                                    NavTabItem("明细", Icons.Outlined.ReceiptLong, Icons.Filled.ReceiptLong, activeTab == "home") { activeTab = "home" }
+                                    NavTabItem("明细", Icons.Outlined.FormatListBulleted, Icons.Filled.FormatListBulleted, activeTab == "home") { activeTab = "home" }
                                 }
                                 Spacer(modifier = Modifier.weight(1f))
                                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -1370,6 +1591,22 @@ fun SimpleLedgerApp(
                     ) {
                         Spacer(modifier = Modifier.weight(1f))
                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.TopCenter) {
+                            // Soft theme-colored ambient glow behind the borderless '+' button
+                            Canvas(
+                                modifier = Modifier
+                                    .size(76.dp)
+                                    .offset(y = (-10).dp)
+                            ) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(
+                                            c.brand.p500.copy(alpha = if (c.isDark) 0.46f else 0.34f),
+                                            Color.Transparent
+                                        ),
+                                        radius = size.minDimension / 2f
+                                    )
+                                )
+                            }
                             Surface(
                                 onClick = {
                                     editingTx = null
@@ -1377,10 +1614,13 @@ fun SimpleLedgerApp(
                                     showTxSheet = true
                                 },
                                 shape = RoundedCornerShape(19.dp),
-                                color = c.brand.p700,
-                                shadowElevation = 10.dp,
-                                border = androidx.compose.foundation.BorderStroke(3.dp, c.pageBg),
-                                modifier = Modifier.size(56.dp)
+                                color = c.brand.p600,
+                                shadowElevation = 0.dp,
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .onGloballyPositioned { coords ->
+                                        onGuideTarget("plus", coords)
+                                    }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(Icons.Outlined.Add, contentDescription = "记一笔", tint = Color.White, modifier = Modifier.size(28.dp))
@@ -1396,6 +1636,52 @@ fun SimpleLedgerApp(
     }
 
     } // end bg-ambient Box
+
+
+    if (showExportDialog) {
+        AlertDialog(
+            onDismissRequest = { showExportDialog = false },
+            containerColor = c.cardBg,
+            title = { Text("选择导出格式", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.textPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        onClick = {
+                            showExportDialog = false
+                            onLaunchExportXlsx()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = c.subtleBg,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text("Excel 工作簿 (.xlsx)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                            Text("原生表格格式，含表头配色、列宽与数字金额", fontSize = 11.sp, color = c.textSecondary)
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            showExportDialog = false
+                            onLaunchExportCsv()
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        color = c.subtleBg,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                            Text("CSV 文本 (.csv)", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
+                            Text("带 UTF-8 BOM，通用表格软件都能直接打开", fontSize = 11.sp, color = c.textSecondary)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showExportDialog = false }) {
+                    Text("取消", fontWeight = FontWeight.Bold, color = c.brand.p600)
+                }
+            }
+        )
+    }
 
     if (showCalendarSheet) {
         CalendarLedgerSheet(
@@ -1463,7 +1749,15 @@ fun SimpleLedgerApp(
                 onLaunchOcrPicker { uri ->
                     runOfflineOcr(
                         ctx, uri,
-                        onResult = { ocrPrefill = it; Toast.makeText(ctx, "识别完成，请核对", Toast.LENGTH_SHORT).show() },
+                        onResult = { res ->
+                            val rawM = res.merchant.trim()
+                            val aliasedM = state.ocrMerchantAliases[rawM] ?: rawM
+                            val learnedCat = state.learnedRules.entries.firstOrNull { (k, _) ->
+                                k.isNotBlank() && aliasedM.contains(k, ignoreCase = true)
+                            }?.value
+                            ocrPrefill = res.copy(merchant = aliasedM, hintCategory = learnedCat ?: res.hintCategory)
+                            Toast.makeText(ctx, "识别完成，请核对", Toast.LENGTH_SHORT).show()
+                        },
                         onError = { Toast.makeText(ctx, it, Toast.LENGTH_SHORT).show() }
                     )
                 }
@@ -1476,10 +1770,13 @@ fun SimpleLedgerApp(
                 val list = state.transactions.toMutableList()
                 val idx = list.indexOfFirst { it.id == item.id }
                 val prevCat = if (idx >= 0) list[idx].category else null
+                val ocrSrc = ocrPrefill
                 if (idx >= 0) list[idx] = item else list.add(item)
                 var syncedCount = 0
                 val trimmedNote = item.note.trim()
-                if (prevCat != null && prevCat != item.category && trimmedNote.isNotBlank()) {
+                val ocrCatChanged = ocrSrc != null && ocrSrc.hintCategory.isNotBlank() && ocrSrc.hintCategory != item.category
+                val shouldSync = (prevCat != null && prevCat != item.category) || ocrCatChanged
+                if (shouldSync && trimmedNote.isNotBlank()) {
                     for (i in list.indices) {
                         val other = list[i]
                         if (other.id != item.id && other.type == item.type && other.note.trim() == trimmedNote && other.category != item.category) {
@@ -1488,13 +1785,25 @@ fun SimpleLedgerApp(
                         }
                     }
                 }
-                val ruleKey = learnKw ?: if (prevCat != null && prevCat != item.category && trimmedNote.isNotBlank()) trimmedNote else null
+                val ruleKey = learnKw ?: if ((shouldSync || ocrSrc != null) && trimmedNote.isNotBlank()) trimmedNote else null
                 val newRules = if (ruleKey != null) state.learnedRules + (ruleKey to item.category) else state.learnedRules
-                onUpdateState(state.copy(transactions = list, learnedRules = newRules, isSample = false))
+                val newAliases = if (ocrSrc != null) {
+                    val rawM = ocrSrc.merchant.trim()
+                    if (rawM.isNotBlank() && trimmedNote.isNotBlank() && rawM != trimmedNote) {
+                        state.ocrMerchantAliases + (rawM to trimmedNote)
+                    } else state.ocrMerchantAliases
+                } else state.ocrMerchantAliases
+                val learnedMerchant = ocrSrc != null && ocrSrc.merchant.trim().let { it.isNotBlank() && trimmedNote.isNotBlank() && it != trimmedNote }
+                onUpdateState(state.copy(transactions = list, learnedRules = newRules, ocrMerchantAliases = newAliases, isSample = false))
                 showTxSheet = false
                 editingTx = null
                 ocrPrefill = null
-                bannerToast = if (syncedCount > 0) "已保存并同步更新 $syncedCount 笔同商家账单" else "已保存"
+                bannerToast = when {
+                    syncedCount > 0 -> "已保存并同步更新 $syncedCount 笔同商家账单"
+                    learnedMerchant -> "已保存并记住商家名修正"
+                    ocrCatChanged -> "已保存并记住该商家分类"
+                    else -> "已保存"
+                }
             },
             onDelete = { id ->
                 onUpdateState(state.copy(transactions = state.transactions.filterNot { it.id == id }))
@@ -1624,7 +1933,9 @@ fun SettingsScreen(
     onReclassifyAll: () -> Int,
     onRequestNotifPermission: () -> Unit,
     onReplayWelcome: () -> Unit,
-    onOpenGuide: () -> Unit
+    onOpenGuide: () -> Unit,
+    topContentPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    budgetScrollTrigger: Int = 0
 ) {
     val c = LocalLedgerColors.current
     val ctx = LocalContext.current
@@ -1640,11 +1951,19 @@ fun SettingsScreen(
     var versionTaps by remember { mutableIntStateOf(0) }
     var showChangelog by remember { mutableStateOf(false) }
 
+    val settingsScroll = rememberScrollState()
+    var budgetSectionY by remember { mutableIntStateOf(0) }
+    LaunchedEffect(budgetScrollTrigger) {
+        if (budgetScrollTrigger > 0) {
+            delay(80)
+            settingsScroll.animateScrollTo((budgetSectionY - 24).coerceAtLeast(0))
+        }
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 118.dp),
+            .verticalScroll(settingsScroll)
+            .padding(start = 16.dp, end = 16.dp, top = topContentPadding + 10.dp, bottom = 118.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // 1: Appearance & Theme Card (moved to top)
@@ -1711,7 +2030,7 @@ fun SettingsScreen(
                         Text("${state.learnedRules.size} 条", fontSize = 12.sp, color = c.textSecondary)
                     }
                     if (state.learnedRules.isEmpty()) {
-                        Text("修改任意账单分类后，会自动记住「备注关键词 → 分类」，以后导入账单自动归类。", fontSize = 11.sp, color = c.textSecondary)
+                        Text("修改分类或识图后，自动记忆并同步同商家历史账单。", fontSize = 11.sp, color = c.textSecondary)
                     } else {
                         state.learnedRules.entries.forEach { (kw, cat) ->
                             Row(
@@ -1732,23 +2051,22 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    OutlinedButton(
-                        onClick = {
-                            val changed = onReclassifyAll()
-                            Toast.makeText(ctx, "已重分类 $changed 条历史账单", Toast.LENGTH_SHORT).show()
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("一键重分类所有历史账单", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.brand.p600)
-                    }
+
                 }
             }
         }
 
         // 3: Budget & Carryover Card (compact single-row stages, no 阶段名)
         run {
-            Surface(shape = RoundedCornerShape(24.dp), color = c.cardBg, modifier = Modifier.fillMaxWidth()) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = c.cardBg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        budgetSectionY = coords.positionInParent().y.toInt()
+                    }
+            ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SettingsSectionHeader(
                         icon = Icons.Outlined.AccountBalanceWallet,
@@ -2027,7 +2345,7 @@ fun SettingsScreen(
                         icon = Icons.Outlined.ImportExport,
                         color = Color(0xFF5A80B8),
                         title = "账单导入与备份",
-                        subtitle = "支持微信/支付宝 CSV 导入、Excel 与 JSON 备份"
+                        subtitle = "微信/支付宝账单 · Excel 与 JSON 备份"
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onImportCsv() }.padding(horizontal = 6.dp, vertical = 10.dp),
@@ -2082,7 +2400,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "简易账本 正式版 v1.3.0",
+                    "简易账本 正式版 v1.4.3",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textSecondary,
@@ -2128,34 +2446,153 @@ fun SettingsScreen(
     }
 
     if (showChangelog) {
-        val entries = listOf(
-            "正式版 v1.3.0" to "预算卡片升级为 A-1 增强柔光弥散票据风格（含撕孔虚线与半圆缺口）；App 整体背景加入轻量主题色顶部柔光晕；新增月历净收支弹窗（点右上角月份打开，支持按日查看与切换月份）；新增 B 款半透明单页功能引导（首次启动展示，设置页底部「使用指南 / 关于」可随时重看）；修改单笔账单分类时自动同步更新同商家历史账单并弹出胶囊提示；顶栏去除「纯原生 · 本地离线」副标题并在设置页隐藏月份切换；移除「外观与主题图标」副标题",
-            "正式版 v1.2.2" to "新增应用内主题色胶囊提示（告别系统 Toast 固定绿图标）；默认开屏底色改为中性浅白/深灰避免切色后闪绿底；欢迎页图标替换为新版扁平小票+饼图 Logo；提醒时间弹窗改为圆角莫兰迪主题色时间选择器；支持微信收款截图识别（已收钱/收款时间自动归收入）并加入商户名与商品行双源比对；支付方式与起止日下拉框统一 16dp 圆角",
-            "正式版 v1.2.1" to "修复因 namespace 与 applicationId 不一致导致切换主题时桌面图标与同色开屏不生效的 Bug；优化别名切换顺序（先启用新图标再禁用旧图标）；缓存月度收支汇总减少重组开销；JSON 本地保存改为异步写入不阻塞主线程",
-            "正式版 v1.2.0" to "修复删除每日最后一笔账单时的左划回弹（改为不回弹顺势滑出 + 400ms 缓慢接上）；开启 R8 代码压缩优化与资源收缩（同签名 Release 正式包，冷启动与滑动更流畅）；底栏改为外层悬浮贴底彻底消除横向截断空带；一级菜单（明细/统计/设置）懒加载常驻保活实现 0ms 秒切并保留滚动位置；统计页聚合数据 remember 缓存避免无效重算",
-            "原生版 v1.1.6" to "全新扁平化倾斜小票+细线饼图 App 图标（7 色同步）与左上角 Logo 去重；冷启动开屏改用与图标同色莫兰迪底色（无黑底）；启动时真实校验已启用桌面别名确保图标同步切换；每日最后一笔账单改为两段式左划+缓慢收起动画；移除底栏横跨全宽阴影淡边改用极细分割线",
-            "原生版 v1.1.5" to "修复支付宝 CSV 导入（自动识别 GB18030 编码并读取交易分类列）；底栏改为均等 4 列复刻旧版黄金比例；分段发放起止日改为谷歌选生日式紧凑下拉框；修复合计月预算留白与添加阶段按钮；每日记账提醒支持原生时间选择器任意时分",
-            "原生版 v1.1.4" to "欢迎页无缝衔接全屏快速设置；当天最后一条账单整块平滑撕出收起；设置页改用 Column+verticalScroll 并移除 BoxWithConstraints 解决滚动掉帧；底栏微调间距消除右偏；选中背景改为圆角方框",
-            "原生版 v1.1.3" to "重写截图 OCR（剔除状态栏时间、优先抓取金额上方商户名、适配微信与支付宝）；新增原生微信 XLSX 账单导入（含 Excel 序列日期换算）；底栏加号绝对居中；起止日数字居中紧凑排版；完善月底 30/31 边界兜底；更新日志与统计明细弹窗支持上下滚动",
-            "原生版 v1.1.2" to "修复底栏加号顶部被裁切；分段发放去掉阶段名精简为单行；去掉设置页顶部快捷导视条；主题设置移至顶部、预算后移；新增每日本地记账提醒（欢迎设置+设置页）；开发者模式新增加载示例账单",
-            "原生版 v1.1.1" to "分段发放支持自由增删多段；设置页增加快捷导视条与独立图标分区；全屏弹窗改直角贴边消除顶部弧形缺口；底栏加号悬浮突破边框；去掉底栏小圆点；首次快速设置改为全屏且默认固定月预算",
-            "原生版 v1.1.0" to "所有二级弹窗完整展开+右上角关闭叉；全局去掉点击涟漪；底栏一级菜单直接切换无淡入淡出；滑块切换动画；紧凑支付下拉与大格子仿日历；边缘返回一划回主页；恢复截图识别虚线框、统计饼图/分类点击明细、商家付款排行、微信/支付宝 CSV 导入、Excel/CSV 导出、自动学习规则与一键重分类；精简重复图标并新增手绘图标画板；发票撕出删除动画与苹果卡片升起转场；底部导航选中态增强",
-            "原生版 v1.0.2" to "新增应用内更新日志查看入口与 CHANGELOG.md",
-            "原生版 v1.0.1" to "修复 MutableInteractionSource 缺失导入编译问题",
-            "原生版 v1.0.0" to "Kotlin + Jetpack Compose 纯原生重写：120Hz 左滑删除与长按菜单、Emoji 壁纸开场与首次快速设置、原生滚轮选择器、7 套莫兰迪主题图标、离线 OCR、兼容旧版 JSON 备份",
-            "早期 v3.1 – v3.7" to "发票撕孔分隔、方案 B 细线条分类图标、月度结余滚存结转、键盘弹出隐藏底栏、修复弹窗滚动穿透、禁用非输入框长按选字",
-            "早期 v2.0 – v3.0" to "离线中文 OCR、自动学习规则与一键重分类、分段预算、自定义分类、固定签名、跟随系统深色模式、7 套动态小票图标"
+        val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.4.3 · 2026-12-29" to listOf(
+                "预算票卡焕新：去掉右上角旧式径向白光，改为 135° 丝滑渐变（保留副券深色分层与纯矢量撕孔缺口）",
+                "隐藏 Android 12+ 系统冷启动图标：使用透明占位图标与 0ms 动画时长，背景对齐浅/深底色（#F7F6F6 / #18171A）",
+                "重排更新日志：改为分卡片 + 分条圆点列表，大幅提升可读性"
+            ),
+            "正式版 v1.4.2 · 2026-12-29" to listOf(
+                "修复聚光灯第 5 步（分类与商家排行）被底部导航栏遮挡的问题",
+                "进入第 5 步时自动平滑滚至排行卡片，高亮框与提示弹窗安全避开底栏"
+            ),
+            "正式版 v1.4.1 · 2026-12-29" to listOf(
+                "修复迎新设置卡片上翻时第 1 步聚光灯高亮框（月历净收支）受缩放动画影响导致偏移的问题",
+                "改为与主界面共享同一图形层并使用 localBoundingBoxOf 局部坐标，第 0 帧即精准对齐"
+            ),
+            "正式版 v1.4.0 · 2026-12-29" to listOf(
+                "全新开屏动画（清新实色版）：小票弹落 → 实色横线绘制 → 饼图圆章落位 → 原地柔和切入主界面",
+                "重构迎新流程：先必要设置（斜向打灯背景 + 4 项精简设置），点「开始引导」后满宽实心卡片无淡出弹升掀开",
+                "跨页 5 步纯矢量 EvenOdd 聚光灯引导：依次覆盖月历净收支、图片导入、记一笔、支出分布与分类商家排行",
+                "AA 冲抵支出选择弹窗新增全量搜索框，支持按商家/备注、分类、日期与金额筛选"
+            ),
+            "正式版 v1.3.5" to listOf(
+                "新增 AA / 垫付回款冲抵功能，统计、预算、饼图与排行自动按净额计算，随时可撤回",
+                "支持原生 Excel (.xlsx) 与 CSV 双格式导出",
+                "底栏改为柔和向上渐变溶出；加深顶栏渐隐遮罩解决滚动叠字",
+                "点击「改预算」自动平滑滚至预算设置卡片",
+                "移除冗余的「一键重分类所有历史账单」按钮"
+            ),
+            "正式版 v1.3.4" to listOf(
+                "底栏左下角「明细」图标更换为更清爽的清单列表（FormatListBulleted）",
+                "修复预算卡副券区暗灰蒙层与虚线之间的 8dp 缝隙"
+            ),
+            "正式版 v1.3.3" to listOf(
+                "全局底色与卡片微融当前莫兰迪主题色并适度提亮",
+                "预算卡副券区改为左支出/收入 + 右放大结余排版",
+                "顶栏高度锁定三页一致；底栏「+」去掉描边并加入主题色柔光晕",
+                "饼图下方新增可点击色点图例；商家付款排行自动清洗合并同名商家",
+                "导图识图后修改分类或商家名均自动记忆并同步历史账单"
+            ),
+            "正式版 v1.3.2" to listOf(
+                "彻底修复部分手机 GPU 下 BlendMode.Clear 把票据凹陷画成纯黑半圆的问题",
+                "改用纯几何矢量 PathOperation.Difference 裁剪 TicketCutoutShape（零 Offscreen）"
+            ),
+            "正式版 v1.3.1" to listOf(
+                "修复票据撕孔缺口在顶部柔光背景上显示深色色块的问题"
+            ),
+            "正式版 v1.3.0" to listOf(
+                "新增月历净收支弹窗（点击右上角月份打开，支持按日查看与切换月份）",
+                "App 整体背景加入轻量主题色顶部柔光晕；新增首次功能引导与设置页重看入口",
+                "修改单笔账单分类时自动同步更新同商家历史账单"
+            ),
+            "正式版 v1.2.2" to listOf(
+                "新增应用内主题色胶囊提示，告别系统 Toast 固定绿图标",
+                "默认开屏底色改为中性浅白/深灰；欢迎页替换为扁平小票 + 饼图 Logo",
+                "支持微信收款截图识别（已收钱/收款时间自动归收入）与双源比对"
+            ),
+            "正式版 v1.2.1" to listOf(
+                "修复切换主题时桌面图标与同色开屏不生效的问题",
+                "优化别名切换顺序；JSON 本地保存改为异步写入不阻塞主线程"
+            ),
+            "正式版 v1.2.0" to listOf(
+                "修复删除每日最后一笔账单时的左划回弹",
+                "开启 R8 代码压缩与资源收缩；一级菜单懒加载保活实现秒切并保留滚动位置"
+            ),
+            "原生版 v1.1.6" to listOf(
+                "全新扁平化倾斜小票 + 细线饼图 App 图标（7 色同步）",
+                "冷启动开屏改用与图标同色莫兰迪底色；每日最后一笔账单两段式收起动画"
+            ),
+            "原生版 v1.1.5" to listOf(
+                "修复支付宝 CSV 导入（自动识别 GB18030 编码）",
+                "分段发放起止日改为紧凑下拉框；每日提醒支持任意时分"
+            ),
+            "原生版 v1.1.0 – v1.1.4" to listOf(
+                "重写截图 OCR 与原生微信 XLSX 账单导入",
+                "完善分段发放预算、发票撕出删除动画、商家排行与自动学习规则"
+            ),
+            "原生版 v1.0.0 – v1.0.2" to listOf(
+                "Kotlin + Jetpack Compose 纯原生重写，7 套莫兰迪主题、离线 OCR、本地 JSON 备份与更新日志"
+            ),
+            "早期 v2.0 – v3.7" to listOf(
+                "离线中文 OCR、自动学习规则、分段预算、自定义分类、结余滚存结转与深色模式"
+            )
         )
         AlertDialog(
             onDismissRequest = { showChangelog = false },
             containerColor = c.cardBg,
-            title = { Text("更新日志", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = c.textPrimary) },
+            title = { Text("更新日志", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = c.textPrimary) },
             text = {
-                Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    entries.forEach { (ver, desc) ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(ver, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = c.brand.p600)
-                            Text(desc, fontSize = 12.sp, color = c.textSecondary)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 440.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    entries.forEachIndexed { idx, (ver, items) ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (idx == 0) c.brand.p500.copy(alpha = 0.08f) else c.subtleBg)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    ver,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (idx == 0) c.brand.p600 else c.textPrimary
+                                )
+                                if (idx == 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(c.brand.p600)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("最新", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                                    }
+                                }
+                            }
+                            items.forEach { line ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Text(
+                                        "•",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = c.brand.p500,
+                                        modifier = Modifier.padding(top = 0.5.dp)
+                                    )
+                                    Text(
+                                        line,
+                                        fontSize = 12.sp,
+                                        lineHeight = 18.sp,
+                                        color = c.textSecondary,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -2242,4 +2679,19 @@ fun BrandReceiptPieLogo(brandColor: Color, modifier: Modifier = Modifier) {
         drawPath(path = pPath, color = brandColor, style = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawLine(brandColor, center, Offset(74.5f * u, 62f * u), strokeWidth = sw, cap = StrokeCap.Round)
     }
+}
+
+
+private fun normalizeMerchantName(raw: String): String {
+    var s = raw.trim()
+    if (s.isBlank()) return "未备注"
+    // Strip trailing transfer remarks & generic goods suffix
+    s = s.replace(Regex("""\s*[·•]\s*转账备注.*$"""), "")
+    s = s.replace(Regex("""\s*[·•]\s*商品$"""), "")
+    // Strip common platform prefixes ("美团 · ", "饿了么 · ", etc.)
+    s = s.replace(Regex("""^(美团|饿了么|淘宝|京东|拼多多|抖音|滴滴出行|滴滴)\s*[·•\-]\s*"""), "")
+    // Strip trailing app/order suffixes ("-美团App-261218...", "261218111...")
+    s = s.replace(Regex("""\-(美团App|大众点评|外卖|订单|门店)[\w\-]*$""", RegexOption.IGNORE_CASE), "")
+    s = s.replace(Regex("""[\s\-]*\d{6,}$"""), "")
+    return s.trim().ifBlank { raw.trim() }
 }

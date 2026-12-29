@@ -13,7 +13,8 @@ data class TransactionItem(
     val category: String = "食堂餐饮",
     val date: String = "", // yyyy-MM-dd
     val method: String = "微信支付",
-    val note: String = ""
+    val note: String = "",
+    val offsetTargetId: String = ""
 )
 
 data class BudgetStage(
@@ -43,6 +44,7 @@ data class LedgerState(
     val themeColor: String = "teal",
     val customCategories: List<CustomCategory> = emptyList(),
     val learnedRules: Map<String, String> = emptyMap(),
+    val ocrMerchantAliases: Map<String, String> = emptyMap(),
     val isSample: Boolean = false,
     val welcomed: Boolean = false,
     val reminderEnabled: Boolean = false,

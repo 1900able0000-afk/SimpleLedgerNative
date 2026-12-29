@@ -83,16 +83,20 @@ fun SimpleLedgerTheme(
     }
     val brand = getPalette(themeColorKey)
     val customColors = if (isDark) {
+        // Neutral obsidian lifted slightly + subtle Morandi theme tint so warm themes never clash with cold blue
+        val pageTint = lerp(Color(0xFF18171A), brand.p800, 0.22f)
+        val cardTint = lerp(Color(0xFF232226), brand.p800, 0.22f)
+        val subtleTint = lerp(Color(0xFF2E2D32), brand.p700, 0.22f)
         LedgerColors(
             isDark = true,
             brand = brand,
-            pageBg = Color(0xFF0B1120),
-            cardBg = Color(0xFF151E32),
-            subtleBg = Color(0xFF1E293B),
-            textPrimary = Color(0xFFF1F5F9),
-            textSecondary = Color(0xFF94A3B8),
-            divider = Color(0xFF23304A),
-            dashedLine = Color(0xFF334155),
+            pageBg = pageTint,
+            cardBg = cardTint,
+            subtleBg = subtleTint,
+            textPrimary = Color(0xFFF6F4F5),
+            textSecondary = lerp(Color(0xFFB3AEB2), brand.p500, 0.14f),
+            divider = Color.White.copy(alpha = 0.09f),
+            dashedLine = Color.White.copy(alpha = 0.18f),
             incomeGreen = Color(0xFF34D399),
             expenseRed = Color(0xFFFB7185)
         )
@@ -100,13 +104,13 @@ fun SimpleLedgerTheme(
         LedgerColors(
             isDark = false,
             brand = brand,
-            pageBg = Color(0xFFF5F7F6),
+            pageBg = lerp(Color(0xFFF7F6F6), brand.p500, 0.06f),
             cardBg = Color.White,
-            subtleBg = Color(0xFFF1F5F9),
-            textPrimary = Color(0xFF1E293B),
-            textSecondary = Color(0xFF64748B),
-            divider = Color(0xFFEDF1F5),
-            dashedLine = Color(0xFFCBD5E1),
+            subtleBg = lerp(Color(0xFFF1F0F1), brand.p500, 0.08f),
+            textPrimary = Color(0xFF1E2022),
+            textSecondary = Color(0xFF686D73),
+            divider = Color(0xFFECEEEF),
+            dashedLine = Color(0xFFCBD2D9),
             incomeGreen = Color(0xFF059669),
             expenseRed = Color(0xFFE11D48)
         )
