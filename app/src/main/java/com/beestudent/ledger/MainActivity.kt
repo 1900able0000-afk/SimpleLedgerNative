@@ -494,16 +494,26 @@ fun SimpleLedgerApp(
     var homeScrolled by remember { mutableStateOf(false) }
     var statsScrolled by remember { mutableStateOf(false) }
     var settingsScrolled by remember { mutableStateOf(false) }
-    val isCurrentTabScrolled = when (activeTab) {
-        "home" -> homeScrolled
-        "stats" -> statsScrolled
-        else -> settingsScrolled
-    }
-    val topBarFadeAlpha by animateFloatAsState(
-        targetValue = if (isCurrentTabScrolled) 1f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "topBarFade"
+    val homeTopAlpha by animateFloatAsState(
+        targetValue = if (homeScrolled) 1f else 0f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "homeTopAlpha"
     )
+    val statsTopAlpha by animateFloatAsState(
+        targetValue = if (statsScrolled) 1f else 0f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "statsTopAlpha"
+    )
+    val settingsTopAlpha by animateFloatAsState(
+        targetValue = if (settingsScrolled) 1f else 0f,
+        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        label = "settingsTopAlpha"
+    )
+    val topBarFadeAlpha = when (activeTab) {
+        "home" -> homeTopAlpha
+        "stats" -> statsTopAlpha
+        else -> settingsTopAlpha
+    }
     var statsDetailTitle by remember { mutableStateOf<String?>(null) }
     var statsDetailItems by remember { mutableStateOf<List<TransactionItem>>(emptyList()) } // home | stats | settings
     var searchQuery by remember { mutableStateOf("") }
@@ -643,8 +653,8 @@ fun SimpleLedgerApp(
                     .background(
                         Brush.verticalGradient(
                             colorStops = arrayOf(
-                                0.0f to c.pageBg.copy(alpha = 0.96f * topBarFadeAlpha),
-                                0.55f to c.pageBg.copy(alpha = 0.88f * topBarFadeAlpha),
+                                0.0f to c.pageBg.copy(alpha = 1.0f * topBarFadeAlpha),
+                                0.68f to c.pageBg.copy(alpha = 0.96f * topBarFadeAlpha),
                                 1.0f to Color.Transparent
                             )
                         )
@@ -1093,42 +1103,7 @@ fun SimpleLedgerApp(
                                         }
                                     }
                                 }
-                                Surface(
-                                    onClick = {
-                                        onLaunchOcrPicker { uri ->
-                                            runOfflineOcr(
-                                                ctx,
-                                                uri,
-                                                onResult = { res ->
-                                                    val rawM = res.merchant.trim()
-                                                    val aliasedM = state.ocrMerchantAliases[rawM] ?: rawM
-                                                    val learnedCat = state.learnedRules.entries.firstOrNull { (k, _) ->
-                                                        k.isNotBlank() && aliasedM.contains(k, ignoreCase = true)
-                                                    }?.value
-                                                    editingTx = null
-                                                    ocrPrefill = res.copy(
-                                                        merchant = aliasedM,
-                                                        hintCategory = learnedCat ?: res.hintCategory
-                                                    )
-                                                    showTxSheet = true
-                                                    Toast.makeText(ctx, "识别完成，请核对", Toast.LENGTH_SHORT).show()
-                                                },
-                                                onError = { err -> Toast.makeText(ctx, err, Toast.LENGTH_SHORT).show() }
-                                            )
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = c.cardBg,
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .onGloballyPositioned { coords ->
-                                            onGuideTarget("ocr", coords)
-                                        }
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.ImageSearch, contentDescription = "导入截图识图", tint = c.brand.p500, modifier = Modifier.size(20.dp))
-                                    }
-                                }
+
                             }
                         }
 
@@ -1511,13 +1486,13 @@ fun SimpleLedgerApp(
                                         }
                                     }
                                     if (catSums.isNotEmpty() && totalExp > 0.0) {
-                                        Spacer(modifier = Modifier.height(14.dp))
+                                        Spacer(modifier = Modifier.height(10.dp))
                                         FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                            verticalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
-                                            catSums.forEach { (catName, amt) ->
+                                            catSums.take(6).forEach { (catName, amt) ->
                                                 val col = getCatMeta(state, catName, "expense").color
                                                 val pctVal = ((amt / totalExp) * 100.0).toInt()
                                                 Row(
@@ -1531,17 +1506,15 @@ fun SimpleLedgerApp(
                                                             statsDetailTitle = "$catName · ${viewMonth + 1}月明细"
                                                             statsDetailItems = monthExp.filter { it.category == catName }.sortedByDescending { it.date }
                                                         }
-                                                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                        .padding(horizontal = 7.dp, vertical = 2.5.dp),
                                                     verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(col))
-                                                    Text("$catName $pctVal%", fontSize = 11.sp, color = c.textPrimary, fontWeight = FontWeight.Medium)
+                                                    Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(col))
+                                                    Text("$catName $pctVal%", fontSize = 10.sp, color = c.textPrimary, fontWeight = FontWeight.Medium)
                                                 }
                                             }
                                         }
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        Text("点击色块或图例查看明细", fontSize = 10.sp, color = c.textSecondary.copy(alpha = 0.65f))
                                     }
                                 }
                             }
@@ -2705,7 +2678,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "简易账本 正式版 v1.4.7",
+                    "简易账本 正式版 v1.4.8",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textSecondary,
@@ -2763,6 +2736,14 @@ fun SettingsScreen(
 
     if (showChangelog) {
         val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.4.8 · 2026-12-30" to listOf(
+                "修复日历弹窗编辑单条后边缘返回直接回主界面的问题（移除提前关闭）",
+                "修复切换 Tab 回「设置」时顶栏遮罩闪烁透出下方卡片的问题",
+                "修复聚光灯教程第 3→4 步切页先闪聚光条的问题，并精简为干脆的 4 步",
+                "首页搜索框独占整行，移除旁边易误会的「导图」按钮；删掉记一笔顶部与统计页底部解释文字",
+                "分类与图标全面优化：拆分「外卖 / 饮品」，「零食」换冰淇淋图标，「服饰」去美妆，「住宿水电」换小房子，18 个自定义图标彻底去重，修复手绘预览线宽偏粗 4 倍的问题",
+                "锁定竖屏防止误旋转；统计页图例紧凑瘦身，一进页即可看到分类排行；修正超额示例分类配色"
+            ),
             "正式版 v1.4.7 · 2026-12-29" to listOf(
                 "修复多条账单删除最后一条时无整日滑出折叠动画的闭包旧值 Bug",
                 "新用户默认干净空账本，空状态改为极简两行文字搭配底部「+」柔和呼吸光环",

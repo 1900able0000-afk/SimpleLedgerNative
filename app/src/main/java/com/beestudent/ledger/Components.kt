@@ -105,8 +105,9 @@ fun CategoryIconTile(
         if (customStrokes.isNotBlank()) {
             val parsedStrokes = remember(customStrokes) { parseIconStrokes(customStrokes) }
             Canvas(modifier = Modifier.size(iconSize)) {
+                val sw = (this.size.minDimension * 0.068f).coerceAtLeast(1.1.dp.toPx())
                 val strokeStyle = Stroke(
-                    width = 1.9.dp.toPx(),
+                    width = sw,
                     cap = StrokeCap.Round,
                     join = StrokeJoin.Round
                 )
@@ -114,7 +115,7 @@ fun CategoryIconTile(
                     if (pts.size == 1) {
                         drawCircle(
                             color = fg,
-                            radius = 1.4.dp.toPx(),
+                            radius = sw * 0.52f,
                             center = Offset(pts[0].x * this.size.width, pts[0].y * this.size.height)
                         )
                     } else if (pts.size >= 2) {
@@ -861,13 +862,7 @@ fun TransactionEditorSheet(
                             fontWeight = FontWeight.SemiBold,
                             color = c.textPrimary
                         )
-                        Text(
-                            if (ocrPrefill != null) "可点此重新选择微信/支付宝/外卖截图" else "上传支付截图，离线自动识别金额、商户与分类",
-                            fontSize = 11.sp,
-                            color = c.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+
                     }
                     Text("选图", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (c.isDark) c.brand.p500 else c.brand.p700)
                 }
@@ -1407,11 +1402,12 @@ fun CustomCategorySheet(
                             }
                     ) {
                         Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-                            val st = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            val sw = (this.size.minDimension * 0.068f).coerceAtLeast(1.4.dp.toPx())
+                            val st = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
                             val drawColor = categoryTileFg(previewCol, c.isDark)
                             (drawnStrokes + listOfNotNull(activeStroke.takeIf { it.isNotEmpty() })).forEach { pts ->
                                 if (pts.size == 1) {
-                                    drawCircle(drawColor, radius = 2.4.dp.toPx(), center = Offset(pts[0].x * this.size.width, pts[0].y * this.size.height))
+                                    drawCircle(drawColor, radius = sw * 0.52f, center = Offset(pts[0].x * this.size.width, pts[0].y * this.size.height))
                                 } else {
                                     val path = Path()
                                     path.moveTo(pts[0].x * this.size.width, pts[0].y * this.size.height)
@@ -2007,7 +2003,6 @@ fun CalendarLedgerSheet(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null
                                     ) {
-                                        onDismiss()
                                         onEditTx(tx)
                                     }
                                     .padding(horizontal = 12.dp, vertical = 9.dp),
@@ -2074,33 +2069,40 @@ fun SpotlightGuideOverlay(
     val steps = remember {
         listOf(
             SpotlightStep("home", "month", "月历净收支", "点月份打开日历视图，查看每天净收支和明细。", 12f, 6f, true),
-            SpotlightStep("home", "ocr", "图片导入", "导入账单截图自动识图填单，改错一次就会记住商家规则。", 16f, 6f, true),
             SpotlightStep("home", "plus", "记一笔", "点开记账弹窗，记录日常支出或收入。", 22f, 8f, false),
             SpotlightStep("stats", "donut", "支出分布", "点环形色块或下方图例，直接打开该分类当月明细。", 24f, 4f, true),
             SpotlightStep("stats", "ranks", "分类与商家排行", "点任意分类或商家，直接跳进对应付款明细。", 24f, 4f, false)
         )
     }
     var stepIdx by remember { mutableIntStateOf(0) }
-    var lastPage by remember { mutableStateOf(steps[0].page) }
     var guideVisible by remember { mutableStateOf(true) }
+    var isSwitchingStep by remember { mutableStateOf(false) }
+    val spotScope = rememberCoroutineScope()
     val step = steps[stepIdx]
 
-    LaunchedEffect(stepIdx) {
-        val pageChanged = step.page != lastPage
-        if (pageChanged) {
-            guideVisible = false
-            onSwitchTab(step.page)
-            if (step.key == "donut") onScrollStats(0)
-            lastPage = step.page
-            delay(620)
-            guideVisible = true
+    fun goToStep(targetIdx: Int) {
+        if (isSwitchingStep) return
+        val next = steps[targetIdx]
+        if (next.page != step.page) {
+            isSwitchingStep = true
+            spotScope.launch {
+                guideVisible = false
+                delay(200)
+                stepIdx = targetIdx
+                onSwitchTab(next.page)
+                if (next.key == "donut") onScrollStats(0)
+                delay(620)
+                guideVisible = true
+                isSwitchingStep = false
+            }
         } else {
-            onSwitchTab(step.page)
-            if (step.key == "donut") {
-                onScrollStats(0)
-            } else if (step.key == "ranks") {
-                delay(80)
-                onScrollStats(1)
+            stepIdx = targetIdx
+            if (next.key == "donut") onScrollStats(0)
+            else if (next.key == "ranks") {
+                spotScope.launch {
+                    delay(80)
+                    onScrollStats(1)
+                }
             }
         }
     }
@@ -2232,14 +2234,14 @@ fun SpotlightGuideOverlay(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
-                                    stepIdx--
+                                    goToStep(stepIdx - 1)
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         )
                     }
                     Surface(
                         onClick = {
-                            if (stepIdx < steps.lastIndex) stepIdx++ else onFinish()
+                            if (stepIdx < steps.lastIndex) goToStep(stepIdx + 1) else onFinish()
                         },
                         shape = RoundedCornerShape(10.dp),
                         color = c.brand.p800

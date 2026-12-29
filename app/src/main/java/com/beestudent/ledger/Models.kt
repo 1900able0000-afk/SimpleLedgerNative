@@ -67,15 +67,16 @@ data class CategoryMeta(
 
 val EXPENSE_CATEGORIES = listOf(
     CategoryMeta("食堂餐饮", "restaurant", Color(0xFF5A8569), "#5A8569"),
-    CategoryMeta("外卖奶茶", "coffee", Color(0xFFC98A54), "#C98A54"),
-    CategoryMeta("零食水果", "apple", Color(0xFF5C9B84), "#5C9B84"),
+    CategoryMeta("外卖", "takeout", Color(0xFFD0824F), "#D0824F"),
+    CategoryMeta("饮品", "coffee", Color(0xFFC98A54), "#C98A54"),
+    CategoryMeta("零食", "snack", Color(0xFF5C9B84), "#5C9B84"),
     CategoryMeta("交通出行", "bus", Color(0xFF5A80B8), "#5A80B8"),
     CategoryMeta("学习资料", "book", Color(0xFF787CB5), "#787CB5"),
     CategoryMeta("日用百货", "bag", Color(0xFFC47E96), "#C47E96"),
     CategoryMeta("娱乐社交", "game", Color(0xFF8E7DB8), "#8E7DB8"),
-    CategoryMeta("服饰美妆", "shirt", Color(0xFFC97580), "#C97580"),
+    CategoryMeta("服饰", "shirt", Color(0xFFC97580), "#C97580"),
     CategoryMeta("医疗健康", "health", Color(0xFF5C9B95), "#5C9B95"),
-    CategoryMeta("住宿水电", "bolt", Color(0xFFC49F4D), "#C49F4D"),
+    CategoryMeta("住宿水电", "home", Color(0xFFC49F4D), "#C49F4D"),
     CategoryMeta("其他支出", "more", Color(0xFF7A8694), "#7A8694")
 )
 
@@ -91,8 +92,17 @@ val PAYMENT_METHODS = listOf("微信支付", "支付宝", "校园卡", "银行�
 
 fun resolveIcon(key: String): ImageVector = when (key) {
     "restaurant", "utensils" -> Icons.Outlined.Restaurant
+    "takeout" -> Icons.Outlined.DeliveryDining
     "coffee", "cup-soda" -> Icons.Outlined.LocalCafe
-    "apple", "shopping-basket" -> Icons.Outlined.Eco
+    "snack" -> Icons.Outlined.Icecream
+    "apple", "shopping-basket" -> Icons.Outlined.Icecream
+    "cake" -> Icons.Outlined.Cake
+    "bar" -> Icons.Outlined.LocalBar
+    "spa" -> Icons.Outlined.Spa
+    "flight" -> Icons.Outlined.Flight
+    "hotel" -> Icons.Outlined.Hotel
+    "music" -> Icons.Outlined.MusicNote
+    "camera" -> Icons.Outlined.CameraAlt
     "bus" -> Icons.Outlined.DirectionsBus
     "train", "train-front" -> Icons.Outlined.Train
     "car" -> Icons.Outlined.DirectionsCar
@@ -120,9 +130,9 @@ fun resolveIcon(key: String): ImageVector = when (key) {
 }
 
 val CURATED_CUSTOM_ICONS = listOf(
-    "restaurant", "coffee", "apple", "bag", "book", "printer",
-    "bolt", "water", "shirt", "home", "bus", "film",
-    "game", "phone", "fitness", "health", "pets", "gift"
+    "cake", "bar", "water", "spa", "cart", "package",
+    "printer", "phone", "train", "car", "bike", "flight",
+    "hotel", "film", "music", "camera", "fitness", "pets"
 )
 
 val MORANDI_COLOR_CHOICES = listOf(
