@@ -105,6 +105,10 @@ gradle assembleDebug --no-daemon
 └── LICENSE                               # MIT
 ```
 
+## 致谢
+
+本项目由作者主导设计、测试与维护；开发过程中使用 Gemini 与 WorkBuddy（腾讯混元 Hy）辅助编写代码、排查问题与整理开源配置。
+
 ## 许可证
 
 [MIT](LICENSE) —— 可自由使用、修改与分发，请保留版权声明。
