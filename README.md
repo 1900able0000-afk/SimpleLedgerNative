@@ -1,6 +1,17 @@
 # 简易账本 SimpleLedgerNative
 
+![Build Android APK](https://github.com/1900able0000-afk/SimpleLedgerNative/actions/workflows/build-apk.yml/badge.svg)
+![Kotlin](https://img.shields.io/badge/Kotlin-1.9-7F52FF?logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=android&logoColor=white)
+![minSdk](https://img.shields.io/badge/minSdk-24%20%28Android%207.0%29-3DDC84?logo=android&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
+![Release](https://img.shields.io/github/v/release/1900able0000-afk/SimpleLedgerNative?display_name=tag)
+
 一款纯本地、不联网的 Android 原生记账应用。使用 Kotlin + Jetpack Compose 开发，账本数据只保存在手机本地，不上传云端、不收集个人信息。
+
+[下载最新版 APK](https://github.com/1900able0000-afk/SimpleLedgerNative/releases/latest)
+
+![界面概览](docs/overview.png)
 
 ## 功能特性
 
@@ -87,7 +98,8 @@ gradle assembleDebug --no-daemon
 │       ├── java/com/beestudent/ledger/   # Kotlin 源码
 │       ├── res/                          # 图标、主题与资源
 │       └── AndroidManifest.xml
-├── .github/workflows/build-apk.yml       # 自动构建 CI
+├── .github/workflows/build-apk.yml       # 自动构建与发版 CI
+├── docs/overview.png                     # 界面概览图
 ├── CHANGELOG.md                          # 版本更新日志
 ├── keystore.properties.example           # 本地签名配置模板
 └── LICENSE                               # MIT
