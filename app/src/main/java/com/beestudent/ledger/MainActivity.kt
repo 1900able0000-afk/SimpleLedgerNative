@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.RepeatMode
@@ -64,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -2729,18 +2731,29 @@ fun SettingsScreen(
                     }
                 }
                 if (devUnlocked) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = onReplayWelcome, shape = RoundedCornerShape(12.dp)) {
-                            Text("重放欢迎动画", fontSize = 12.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = onReplayWelcome, shape = RoundedCornerShape(12.dp)) {
+                                Text("重放欢迎动画", fontSize = 12.sp)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateState(state.copy(transactions = buildSampleTransactions(), isSample = true))
+                                    Toast.makeText(ctx, "已加载示例账单", Toast.LENGTH_SHORT).show()
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Text("加载示例账单", fontSize = 12.sp)
+                            }
                         }
                         OutlinedButton(
                             onClick = {
-                                onUpdateState(state.copy(transactions = buildSampleTransactions(), isSample = true))
-                                Toast.makeText(ctx, "已加载示例账单", Toast.LENGTH_SHORT).show()
+                                onUpdateState(state.copy(transactions = buildOverBudgetSampleTransactions(), isSample = true))
+                                Toast.makeText(ctx, "已加载超额示例（约 123% 预算）", Toast.LENGTH_SHORT).show()
                             },
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text("加载示例账单", fontSize = 12.sp)
+                            Text("加载超额示例", fontSize = 12.sp)
                         }
                     }
                 }

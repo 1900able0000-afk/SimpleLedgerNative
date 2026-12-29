@@ -760,3 +760,18 @@ fun buildSampleTransactions(): List<TransactionItem> {
         TransactionItem("s8", "expense", 88.0, "娱乐社交", d(4), "微信支付", "舍友聚餐 AA")
     )
 }
+
+fun buildOverBudgetSampleTransactions(): List<TransactionItem> {
+    val cal = Calendar.getInstance()
+    val y = cal.get(Calendar.YEAR)
+    val m = cal.get(Calendar.MONTH) + 1
+    val today = cal.get(Calendar.DAY_OF_MONTH)
+    fun d(offset: Int): String {
+        val day = maxOf(1, today - offset)
+        return String.format(Locale.US, "%04d-%02d-%02d", y, m, day)
+    }
+    return buildSampleTransactions() + listOf(
+        TransactionItem("so1", "expense", 1899.0, "数码电器", d(1), "支付宝", "二手 iPad（超额示例）"),
+        TransactionItem("so2", "expense", 329.0, "服饰鞋帽", d(2), "微信支付", "换季外套（超额示例）")
+    )
+}
