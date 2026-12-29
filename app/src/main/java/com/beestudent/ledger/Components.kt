@@ -229,50 +229,69 @@ fun WelcomeSplashOverlay(onProgress: (Float) -> Unit = {}, onFinish: () -> Unit)
     val c = LocalLedgerColors.current
     val iconScale = remember { Animatable(0.86f) }
     val iconAlpha = remember { Animatable(1f) }
-    val bgAlpha = remember { Animatable(1f) }
+    val revealProgress = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
-        // Gentle native Material 3 arrival
+        // 1. Crisp native arrival
         iconScale.animateTo(
             targetValue = 1f,
             animationSpec = tween(220, easing = FastOutSlowInEasing)
         )
-        delay(240)
-        // Scheme A: brief dip -> slight expand + fade out with backdrop
+        delay(220)
+        // 2. Brief anticipation dip
         iconScale.animateTo(
-            targetValue = 0.92f,
-            animationSpec = tween(140, easing = FastOutSlowInEasing)
+            targetValue = 0.90f,
+            animationSpec = tween(120, easing = FastOutSlowInEasing)
         )
+        // 3. Center outward expansion: icon grows clearly to 1.34x while pure-vector EvenOdd hole reveals main screen
         launch {
             iconScale.animateTo(
-                targetValue = 1.14f,
-                animationSpec = tween(260, easing = FastOutSlowInEasing)
+                targetValue = 1.34f,
+                animationSpec = tween(320, easing = FastOutSlowInEasing)
             )
         }
         launch {
+            delay(90)
             iconAlpha.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(210, easing = FastOutSlowInEasing)
+                animationSpec = tween(220, easing = FastOutSlowInEasing)
             )
         }
-        bgAlpha.animateTo(
-            targetValue = 0f,
-            animationSpec = tween(300, easing = FastOutSlowInEasing)
+        revealProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(380, easing = FastOutSlowInEasing)
         )
         onFinish()
     }
 
-    LaunchedEffect(bgAlpha.value) {
-        onProgress(1f - bgAlpha.value)
+    LaunchedEffect(revealProgress.value) {
+        onProgress(revealProgress.value)
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = bgAlpha.value }
-            .background(c.pageBg),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // Pure vector EvenOdd circular reveal backdrop (zero BlendMode.Clear, zero Offscreen black box)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val p = revealProgress.value.coerceIn(0f, 1f)
+            val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat() * 0.56f
+            val holeR = maxR * p
+            if (p < 0.001f) {
+                drawRect(color = c.pageBg)
+            } else if (p < 0.999f) {
+                val path = Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addRect(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, size.height))
+                    addOval(
+                        androidx.compose.ui.geometry.Rect(
+                            left = size.width / 2f - holeR,
+                            top = size.height / 2f - holeR,
+                            right = size.width / 2f + holeR,
+                            bottom = size.height / 2f + holeR
+                        )
+                    )
+                }
+                drawPath(path = path, color = c.pageBg)
+            }
+        }
         Surface(
             modifier = Modifier
                 .size(98.dp)

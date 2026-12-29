@@ -31,6 +31,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --no-daemon --stacktrace
+
       - name: Restore signing keystore
         if: env.KEYSTORE_BASE64 != ''
         run: |

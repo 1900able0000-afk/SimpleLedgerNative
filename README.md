@@ -15,8 +15,10 @@
 
 ## 功能特性
 
-- **手动记账**：快速记录收入与支出，按类目与商家归集
-- **支付宝账单导入**：自动识别 UTF-8 / GB18030 编码，辅助智能分类
+- **手动记账账**：快速记录收入与支出，按类目与商家归集
+- **账单批量导入与导出**：支持微信 `.xlsx` 与支付宝 `.csv`（UTF-8 / GB18030 自动识别），支持原生 `.xlsx` / `.csv` 导出
+- **AA / 垫付回款冲抵**：收入编辑或识图时可关联近期支出，统计/预算/饼图自动按净额计算
+- **月历净收支 & 撕孔进度票**：点击月份打开月历净收支视图；预算票卡撕孔进度连至凹陷，满 `100%` 自动上下撕开分离
 - **小票 OCR 识别**：基于 ML Kit 中文文本识别，本地离线解析
 - **统计与预算**：月度收支汇总、分类/商家聚合、月度与阶段预算
 - **每日提醒**：可自定义任意时分的记账提醒
@@ -27,7 +29,8 @@
 ## 隐私与安全
 
 - 账本数据仅存储于应用私有目录 `filesDir/ledger_state.json`，**不联网、不上传**
-- `AndroidManifest.xml` 仅声明 `POST_NOTIFICATIONS`（每日提醒）权限，**无 INTERNET 权限**
+- `AndroidManifest.xml` 仅声明 `POST_NOTIFICATIONS`（每日提醒）权限，**无 INTERNET 权限**，且已关闭系统云备份（`allowBackup="false"`）
+- 账本保存失败会实时提醒，读取异常时先自动备份损坏文件再提示，严防丢账
 - OCR 使用设备端离线模型，不发送图片到任何服务器
 - 本仓库**不包含任何签名密钥或密码文件**，请勿将个人 `.jks` 与 `keystore.properties` 提交到仓库
 
@@ -83,7 +86,7 @@ gradle assembleDebug --no-daemon
 - 不提交任何 `.jks`、`keystore.properties` 或明文密码；正式签名由 CI 从 Repository Secrets 读取。
 - 不修改 `app/build.gradle.kts` 中从 `keystore.properties` 读取签名的逻辑，不硬编码密码。
 - 不修改 `applicationId`（`com.beestudent.ledger.nativeapp`）与 `namespace`（`com.beestudent.ledger`）。
-- 每次发版递增 `versionCode`（当前 22，以 `app/build.gradle.kts` 为准）并同步更新 `versionName`，同时在 `CHANGELOG.md` 记录改动。
+- 每次发版递增 `versionCode`（当前 23，以 `app/build.gradle.kts` 为准）并同步更新 `versionName`，同时在 `CHANGELOG.md` 记录改动。
 - 若改动 `LedgerState` 的 JSON 结构，必须兼容旧版 `ledger_state.json`，避免老用户升级后账本丢失。
 - 分发时只提供 CI 产出的 `SimpleLedger-Release-APK`，不与 Debug 包混用。
 

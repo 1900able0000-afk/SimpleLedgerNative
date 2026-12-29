@@ -1,6 +1,7 @@
 package com.beestudent.ledger
 
 import android.content.Context
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import android.util.Xml
@@ -16,8 +17,15 @@ import java.util.Locale
 
 class LedgerStore(context: Context) {
     private val file = File(context.filesDir, "ledger_state.json")
+    private var lastLoadWarning: String? = null
 
     fun hasExistingData(): Boolean = file.exists() && file.length() > 10
+
+    fun consumeLoadWarning(): String? {
+        val msg = lastLoadWarning
+        lastLoadWarning = null
+        return msg
+    }
 
     fun load(): LedgerState {
         if (!file.exists()) {
@@ -29,21 +37,35 @@ class LedgerStore(context: Context) {
         }
         return try {
             parseJson(file.readText(Charsets.UTF_8))
-        } catch (_: Exception) {
-            LedgerState(transactions = buildSampleTransactions(), isSample = true, welcomed = false)
+        } catch (e: Exception) {
+            Log.e("SimpleLedger", "Failed to parse ledger_state.json, backing up corrupt file", e)
+            try {
+                val backup = File(file.parentFile, "ledger_state.corrupt.${System.currentTimeMillis()}.json")
+                file.copyTo(backup, overwrite = true)
+                lastLoadWarning = "本地账本文件读取异常，已自动备份原文件：${backup.name}"
+            } catch (backupErr: Exception) {
+                Log.e("SimpleLedger", "Failed to back up corrupt ledger file", backupErr)
+                lastLoadWarning = "本地账本文件读取异常，请尽快检查或从备份恢复"
+            }
+            LedgerState(transactions = emptyList(), isSample = false, welcomed = true)
         }
     }
 
     private val saveExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
-    fun save(state: LedgerState) {
+    fun save(state: LedgerState, onError: ((String) -> Unit)? = null) {
         saveExecutor.execute {
             try {
                 val json = toJson(state)
                 val tmp = File(file.parentFile, "ledger_state.json.tmp")
                 tmp.writeText(json, Charsets.UTF_8)
-                tmp.renameTo(file)
-            } catch (_: Exception) {
+                if (!tmp.renameTo(file)) {
+                    file.writeText(json, Charsets.UTF_8)
+                    tmp.delete()
+                }
+            } catch (e: Exception) {
+                Log.e("SimpleLedger", "Failed to save ledger_state.json", e)
+                onError?.invoke("账本保存失败：${e.message ?: "请检查存储空间"}")
             }
         }
     }

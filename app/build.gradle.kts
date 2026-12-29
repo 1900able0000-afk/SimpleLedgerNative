@@ -20,8 +20,8 @@ android {
         applicationId = "com.beestudent.ledger.nativeapp"
         minSdk = 24
         targetSdk = 34
-        versionCode = 22
-        versionName = "1.4.4"
+        versionCode = 23
+        versionName = "1.4.5"
     }
 
     signingConfigs {
@@ -80,4 +80,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    testImplementation("junit:junit:4.13.2")
 }

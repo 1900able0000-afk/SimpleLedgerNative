@@ -7,6 +7,7 @@ import android.os.Build
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -139,9 +140,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             var state by remember { mutableStateOf(initial) }
             var showWelcome by remember { mutableStateOf(true) }
+            var splashProgress by remember { mutableFloatStateOf(0f) }
             var showFeatureGuide by remember { mutableStateOf(isFresh) }
             var showQuickSetup by remember { mutableStateOf(isFresh) }
             val setupLiftProgress = remember { Animatable(if (isFresh) 0f else 1f) }
+
+            LaunchedEffect(Unit) {
+                store.consumeLoadWarning()?.let { warn ->
+                    Toast.makeText(this@MainActivity, warn, Toast.LENGTH_LONG).show()
+                }
+            }
             val guideTargets = remember { mutableStateMapOf<String, Rect>() }
             var requestedTab by remember { mutableStateOf<String?>(null) }
             var requestedTabNonce by remember { mutableIntStateOf(0) }
@@ -151,7 +159,11 @@ class MainActivity : ComponentActivity() {
 
             fun updateState(newState: LedgerState) {
                 state = newState
-                store.save(newState)
+                store.save(newState) { errMsg ->
+                    runOnUiThread {
+                        Toast.makeText(this@MainActivity, errMsg, Toast.LENGTH_LONG).show()
+                    }
+                }
                 if (newState.themeColor != appliedIconKey) {
                     pendingIconKey = newState.themeColor
                 }
@@ -182,7 +194,8 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val sc = 0.95f + 0.05f * p
+                                val splashSettle = if (showWelcome) (1.035f - 0.035f * splashProgress.coerceIn(0f, 1f)) else 1f
+                                val sc = (0.95f + 0.05f * p) * splashSettle
                                 scaleX = sc
                                 scaleY = sc
                                 translationY = (1f - p) * 20.dp.toPx()
@@ -369,7 +382,9 @@ class MainActivity : ComponentActivity() {
 
                     if (showWelcome) {
                         WelcomeSplashOverlay(
+                            onProgress = { splashProgress = it },
                             onFinish = {
+                                splashProgress = 1f
                                 showWelcome = false
                             }
                         )
@@ -422,7 +437,8 @@ class MainActivity : ComponentActivity() {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e("SimpleLedger", "Failed to enable icon alias: $targetFqcn", e)
         }
         iconAliases.forEach { (k, fqcn) ->
             if (k != key) {
@@ -432,7 +448,8 @@ class MainActivity : ComponentActivity() {
                         PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                         PackageManager.DONT_KILL_APP
                     )
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.e("SimpleLedger", "Failed to disable icon alias: $fqcn", e)
                 }
             }
         }
@@ -2520,7 +2537,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "简易账本 正式版 v1.4.4",
+                    "简易账本 正式版 v1.4.5",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textSecondary,
@@ -2567,6 +2584,12 @@ fun SettingsScreen(
 
     if (showChangelog) {
         val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.4.5 · 2026-12-29" to listOf(
+                "启动转场补全「从中心向外扩散」：图标微缩后放大至 1.34x 再淡出，搭配纯矢量 EvenOdd 圆形中心揭开与主界面 1.035 → 1.0 落位",
+                "防丢账加固：保存失败时记录日志并弹窗提醒；读取异常时先自动备份损坏文件 ledger_state.corrupt.<时间戳>.json 再提示",
+                "彻底关闭系统云备份（allowBackup=false），与「纯本地、不上传」隐私承诺严格一致",
+                "清理静默空 catch 并补全错误日志；新增核心逻辑 JUnit 单元测试并接入 GitHub Actions 自动跑测"
+            ),
             "正式版 v1.4.4 · 2026-12-29" to listOf(
                 "预算票卡全新「撕孔进度」设计：去掉「改预算」按钮与冗余文字，主金额超支直接显示干净的「-¥金额」",
                 "撕孔进度线从左半圆凹陷无缝连至右半圆凹陷；满 100% 时整张票上下撕开微错位，缝隙内嵌超支细条（按 150% 总支出算满，使用区分度更高的暖绯红/深珊瑚红）",
