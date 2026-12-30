@@ -36,7 +36,32 @@ class LedgerStore(context: Context) {
             )
         }
         return try {
-            parseJson(file.readText(Charsets.UTF_8))
+            val rawText = file.readText(Charsets.UTF_8)
+            val legacyMarkers = listOf(
+                "食堂餐饮", "外卖奶茶", "零食水果", "交通出行", "日用百货",
+                "学习资料", "娱乐社交", "医疗健康", "数码电器", "服饰鞋帽",
+                "\"外卖\"", "\"饮品\"", "\"零食\"", "\"服饰\""
+            )
+            val rawHasLegacy = legacyMarkers.any { rawText.contains(it) }
+            var backupOk = true
+            if (rawHasLegacy) {
+                try {
+                    val backup = File(file.parentFile, "ledger_state.pre_cat_migrate.json")
+                    if (!backup.exists()) {
+                        backup.writeText(rawText, Charsets.UTF_8)
+                    }
+                } catch (backupErr: Exception) {
+                    backupOk = false
+                    Log.e("SimpleLedger", "Failed to back up before category migration", backupErr)
+                    lastLoadWarning = "迁移前自动备份失败，已保留原账本文件未覆盖"
+                }
+            }
+            val loaded = parseJson(rawText)
+            val (migrated, changed) = migrateLedgerState(loaded)
+            if ((rawHasLegacy || changed) && backupOk) {
+                save(migrated)
+            }
+            migrated
         } catch (e: Exception) {
             Log.e("SimpleLedger", "Failed to parse ledger_state.json, backing up corrupt file", e)
             try {
@@ -73,6 +98,7 @@ class LedgerStore(context: Context) {
     fun exportBackupJson(state: LedgerState): String = toJson(state)
 
     fun importBackupJson(raw: String, current: LedgerState): LedgerState {
+        // Category names are normalized automatically on import
         val parsed = parseJson(raw)
         return parsed.copy(welcomed = true, isSample = false, themeColor = parsed.themeColor.ifBlank { current.themeColor })
     }
@@ -150,7 +176,7 @@ class LedgerStore(context: Context) {
                     id = it.optString("id", "tx_$i"),
                     type = it.optString("type", "expense"),
                     amount = it.optDouble("amount", 0.0),
-                    category = it.optString("category", "其他支出"),
+                    category = migrateCategoryName(it.optString("category", "其他支出"), it.optString("note", ""), it.optString("type", "expense")),
                     date = it.optString("date", todayDateStr()),
                     method = it.optString("method", "微信支付"),
                     note = it.optString("note", "")
@@ -417,7 +443,7 @@ class LedgerStore(context: Context) {
                 val amt = normalizeAmt(cols.getOrNull(col("金额")) ?: "")
                 val method = (cols.getOrNull(col("支付方式")) ?: "微信支付").ifBlank { "微信支付" }
                 val note = cols.getOrNull(col("备注")) ?: ""
-                if (amt <= 0.0) null else TransactionItem(type = type, amount = amt, category = cat, date = date, method = method, note = note)
+                if (amt <= 0.0) null else TransactionItem(type = type, amount = amt, category = migrateCategoryName(cat, note, type), date = date, method = method, note = note)
             } else {
                 val timeRaw = cols.getOrNull(col("交易时间")) ?: continue
                 if (timeRaw.isBlank()) continue
@@ -442,7 +468,7 @@ class LedgerStore(context: Context) {
                 }
                 val alipayCat = if (isAlipay) (cols.getOrNull(col("交易分类")) ?: "") else ""
                 val cat = classifyMerchant("$peer $goods $alipayCat", type, current.learnedRules)
-                TransactionItem(type = type, amount = amt, category = cat, date = date, method = method, note = note)
+                TransactionItem(type = type, amount = amt, category = migrateCategoryName(cat, note, type), date = date, method = method, note = note)
             }
             if (item != null) {
                 val sig = "${item.date}|${String.format(Locale.US, "%.2f", item.amount)}|${item.type}|${item.note.trim()}"
@@ -663,7 +689,7 @@ class LedgerStore(context: Context) {
                 val amt = normalizeAmt(cols.getOrNull(col("金额")) ?: "")
                 val method = (cols.getOrNull(col("支付方式")) ?: "微信支付").ifBlank { "微信支付" }
                 val note = cols.getOrNull(col("备注")) ?: ""
-                if (amt <= 0.0) null else TransactionItem(type = type, amount = amt, category = cat, date = date, method = method, note = note)
+                if (amt <= 0.0) null else TransactionItem(type = type, amount = amt, category = migrateCategoryName(cat, note, type), date = date, method = method, note = note)
             } else {
                 val timeRaw = cols.getOrNull(col("交易时间")) ?: continue
                 val date = normalizeDate(timeRaw)
@@ -687,7 +713,7 @@ class LedgerStore(context: Context) {
                 }
                 val alipayCat = if (isAlipay) (cols.getOrNull(col("交易分类")) ?: "") else ""
                 val cat = classifyMerchant("$peer $goods $alipayCat", type, current.learnedRules)
-                TransactionItem(type = type, amount = amt, category = cat, date = date, method = method, note = note)
+                TransactionItem(type = type, amount = amt, category = migrateCategoryName(cat, note, type), date = date, method = method, note = note)
             }
 
             if (item != null) {
@@ -751,13 +777,13 @@ fun buildSampleTransactions(): List<TransactionItem> {
     }
     return listOf(
         TransactionItem("s1", "income", 2000.0, "生活费", String.format(Locale.US, "%04d-%02d-01", y, m), "银行卡", "本月生活费"),
-        TransactionItem("s2", "expense", 13.5, "食堂餐饮", d(0), "校园卡", "一食堂午饭两荤一素"),
-        TransactionItem("s3", "expense", 16.0, "饮品", d(0), "微信支付", "瑞幸生椰拿铁"),
-        TransactionItem("s4", "expense", 28.0, "食堂餐饮", d(1), "支付宝", "二食堂麻辣香锅"),
-        TransactionItem("s5", "expense", 4.0, "交通出行", d(1), "支付宝", "地铁去市图书馆"),
-        TransactionItem("s6", "expense", 49.8, "学习资料", d(2), "微信支付", "高数习题册+打印讲义"),
-        TransactionItem("s7", "expense", 24.5, "零食", d(3), "微信支付", "沃尔玛香蕉酸奶"),
-        TransactionItem("s8", "expense", 88.0, "娱乐社交", d(4), "微信支付", "舍友聚餐 AA")
+        TransactionItem("s2", "expense", 13.5, "正餐", d(0), "校园卡", "一食堂午饭两荤一素"),
+        TransactionItem("s3", "expense", 16.0, "零食饮品", d(0), "微信支付", "瑞幸生椰拿铁"),
+        TransactionItem("s4", "expense", 28.0, "正餐", d(1), "支付宝", "二食堂麻辣香锅"),
+        TransactionItem("s5", "expense", 4.0, "交通", d(1), "支付宝", "地铁去市图书馆"),
+        TransactionItem("s6", "expense", 49.8, "学习", d(2), "微信支付", "高数习题册+打印讲义"),
+        TransactionItem("s7", "expense", 24.5, "零食饮品", d(3), "微信支付", "沃尔玛香蕉酸奶"),
+        TransactionItem("s8", "expense", 88.0, "社交人情", d(4), "微信支付", "舍友聚餐 AA")
     )
 }
 
@@ -771,7 +797,7 @@ fun buildOverBudgetSampleTransactions(): List<TransactionItem> {
         return String.format(Locale.US, "%04d-%02d-%02d", y, m, day)
     }
     return buildSampleTransactions() + listOf(
-        TransactionItem("so1", "expense", 1899.0, "日用百货", d(1), "支付宝", "二手 iPad（超额示例）"),
-        TransactionItem("so2", "expense", 329.0, "服饰", d(2), "微信支付", "换季外套（超额示例）")
+        TransactionItem("so1", "expense", 1899.0, "日用", d(1), "支付宝", "二手 iPad（超额示例）"),
+        TransactionItem("so2", "expense", 329.0, "服饰美妆", d(2), "微信支付", "换季外套（超额示例）")
     )
 }

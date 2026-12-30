@@ -216,9 +216,9 @@ private fun parseBillLines(lines: List<String>): OcrResult {
     if (full.contains("餐饮美食") || full.contains("下馆子") || full.contains("三餐")) {
         hintCat = "餐饮美食"
     } else if (full.contains("交通出行")) {
-        hintCat = "交通出行"
+        hintCat = "交通"
     } else if (full.contains("日用百货")) {
-        hintCat = "日用百货"
+        hintCat = "日用"
     }
 
     return OcrResult(

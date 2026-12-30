@@ -547,13 +547,24 @@ fun SimpleLedgerApp(
     var showCalendarSheet by remember { mutableStateOf(false) }
     var budgetScrollTrigger by remember { mutableIntStateOf(0) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showClearSampleConfirm by remember { mutableStateOf(false) }
     var customCatType by remember { mutableStateOf("expense") }
     var bannerToast by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(bannerToast) {
-        if (bannerToast != null) {
-            delay(2200)
-            bannerToast = null
+    var pendingUndoTx by remember { mutableStateOf<TransactionItem?>(null) }
+    LaunchedEffect(bannerToast, pendingUndoTx) {
+        if (bannerToast != null && bannerToast != "已删除" && pendingUndoTx != null) {
+            pendingUndoTx = null
         }
+        if (bannerToast != null) {
+            delay(if (bannerToast == "已删除" && pendingUndoTx != null) 4500L else 2200L)
+            bannerToast = null
+            pendingUndoTx = null
+        }
+    }
+    fun deleteTxWithUndo(tx: TransactionItem) {
+        pendingUndoTx = tx
+        onUpdateState(state.copy(transactions = state.transactions.filterNot { it.id == tx.id }))
+        bannerToast = "已删除"
     }
 
     val monthKey = String.format(Locale.US, "%04d-%02d", viewYear, viewMonth + 1)
@@ -893,21 +904,7 @@ fun SimpleLedgerApp(
                                                 )
                                             )
                                             drawContent()
-                                            // Delicate top highlight rim & bottom edge thickness shade
-                                            drawLine(
-                                                color = rp.topHighlight,
-                                                start = Offset(18.dp.toPx(), 0.75.dp.toPx()),
-                                                end = Offset(size.width - 18.dp.toPx(), 0.75.dp.toPx()),
-                                                strokeWidth = 1.2.dp.toPx(),
-                                                cap = StrokeCap.Round
-                                            )
-                                            drawLine(
-                                                color = rp.bottomShade,
-                                                start = Offset(18.dp.toPx(), size.height - 0.8.dp.toPx()),
-                                                end = Offset(size.width - 18.dp.toPx(), size.height - 0.8.dp.toPx()),
-                                                strokeWidth = 1.5.dp.toPx(),
-                                                cap = StrokeCap.Round
-                                            )
+                                            // Keep clean silhouette with dual-layer ambient shadow instead of abrupt edge bars
                                             // Fine hairline contour tracing the entire notched receipt silhouette
                                             val outline = intactShape.createOutline(size, layoutDirection, this)
                                             drawOutline(
@@ -917,7 +914,7 @@ fun SimpleLedgerApp(
                                             )
                                         }
                                 ) {
-                                    ReceiptUpperContent(rp, viewYear, viewMonth, isOverBudget, remaining, daysLeft, dailyAllow, showDailyAllow = true)
+                                    ReceiptUpperContent(rp, viewYear, viewMonth, isOverBudget, remaining, daysLeft, dailyAllow, showDailyAllow = true, rawRatio = rawRatio)
 
                                     // Edge-to-edge perforation progress seam connecting left & right semicircle notches
                                     Box(
@@ -1050,18 +1047,12 @@ fun SimpleLedgerApp(
                                                     )
                                                 )
                                                 drawContent()
-                                                drawLine(
-                                                    color = rp.topHighlight,
-                                                    start = Offset(18.dp.toPx(), 0.75.dp.toPx()),
-                                                    end = Offset(size.width - 18.dp.toPx(), 0.75.dp.toPx()),
-                                                    strokeWidth = 1.2.dp.toPx(),
-                                                    cap = StrokeCap.Round
-                                                )
+
                                                 val outline = topShape.createOutline(size, layoutDirection, this)
                                                 drawOutline(outline = outline, color = rp.edgeStroke, style = Stroke(width = 0.9.dp.toPx()))
                                             }
                                     ) {
-                                        ReceiptUpperContent(rp, viewYear, viewMonth, isOverBudget, remaining, daysLeft, dailyAllow, showDailyAllow = false)
+                                        ReceiptUpperContent(rp, viewYear, viewMonth, isOverBudget, remaining, daysLeft, dailyAllow, showDailyAllow = false, rawRatio = rawRatio)
                                     }
 
                                     // Overspend bar inside the torn gap (distinct crimson/coral color, 150% total = full)
@@ -1108,13 +1099,7 @@ fun SimpleLedgerApp(
                                             .background(stubBrush)
                                             .drawWithContent {
                                                 drawContent()
-                                                drawLine(
-                                                    color = rp.bottomShade,
-                                                    start = Offset(18.dp.toPx(), size.height - 0.8.dp.toPx()),
-                                                    end = Offset(size.width - 18.dp.toPx(), size.height - 0.8.dp.toPx()),
-                                                    strokeWidth = 1.5.dp.toPx(),
-                                                    cap = StrokeCap.Round
-                                                )
+
                                                 val outline = stubShape.createOutline(size, layoutDirection, this)
                                                 drawOutline(outline = outline, color = rp.edgeStroke, style = Stroke(width = 0.9.dp.toPx()))
                                             }
@@ -1145,8 +1130,7 @@ fun SimpleLedgerApp(
                                             fontWeight = FontWeight.Bold,
                                             color = c.brand.p600,
                                             modifier = Modifier.clickable {
-                                                onUpdateState(state.copy(transactions = emptyList(), isSample = false))
-                                                Toast.makeText(ctx, "已清空示例数据", Toast.LENGTH_SHORT).show()
+                                                showClearSampleConfirm = true
                                             }
                                         )
                                     }
@@ -1315,7 +1299,7 @@ fun SimpleLedgerApp(
                                                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween
                                             ) {
-                                                Text(date, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.textSecondary)
+                                                Text(formatFriendlyDate(date), fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = c.textSecondary)
                                                 Text(
                                                     buildString {
                                                         if (dayInc > 0) append("收 ${formatMoney(dayInc)}  ")
@@ -1350,24 +1334,32 @@ fun SimpleLedgerApp(
                                                                         isDayHeightCollapsing = true
                                                                         delay(420)
                                                                         if (isFirstDay) collapsingFirstDay = false
+                                                                        val removed = currentState.transactions.firstOrNull { it.id == currentTxId }
                                                                         onUpdateState(
                                                                             currentState.copy(
                                                                                 transactions = currentState.transactions.filterNot { it.id == currentTxId }
                                                                             )
                                                                         )
-                                                                        Toast.makeText(ctx, "已删除", Toast.LENGTH_SHORT).show()
+                                                                        if (removed != null) {
+                                                                            pendingUndoTx = removed
+                                                                            bannerToast = "已删除"
+                                                                        }
                                                                     }
                                                                     true
                                                                 } else {
                                                                     isTearing = true
                                                                     rowScope.launch {
                                                                         delay(320)
+                                                                        val removed = currentState.transactions.firstOrNull { it.id == currentTxId }
                                                                         onUpdateState(
                                                                             currentState.copy(
                                                                                 transactions = currentState.transactions.filterNot { it.id == currentTxId }
                                                                             )
                                                                         )
-                                                                        Toast.makeText(ctx, "已删除", Toast.LENGTH_SHORT).show()
+                                                                        if (removed != null) {
+                                                                            pendingUndoTx = removed
+                                                                            bannerToast = "已删除"
+                                                                        }
                                                                     }
                                                                     true
                                                                 }
@@ -1432,7 +1424,13 @@ fun SimpleLedgerApp(
                                                                             Column {
                                                                                 Text(tx.category, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                                                                                 Text(
-                                                                                    if (tx.note.isBlank()) tx.method else "${tx.note} · ${tx.method}",
+                                                                                    run {
+                                                                                        val baseSub = if (tx.note.isBlank()) tx.method else "${tx.note} · ${tx.method}"
+                                                                                        val offsetAmt = if (tx.type == "expense") (offsetSumByTarget[tx.id] ?: 0.0) else 0.0
+                                                                                        if (offsetAmt > 0.0) {
+                                                                                            "$baseSub · 原 ${formatMoney(tx.amount)} 实付 ${formatMoney(maxOf(0.0, tx.amount - offsetAmt))}"
+                                                                                        } else baseSub
+                                                                                    },
                                                                                     fontSize = 11.sp,
                                                                                     color = c.textSecondary,
                                                                                     maxLines = 1,
@@ -1795,6 +1793,26 @@ fun SimpleLedgerApp(
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium
                         )
+                        val undoTx = if (bannerToast == "已删除") pendingUndoTx else null
+                        if (undoTx != null) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "撤销",
+                                color = lerp(c.brand.p500, Color.White, 0.50f),
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        if (state.transactions.none { it.id == undoTx.id }) {
+                                            onUpdateState(state.copy(transactions = state.transactions + undoTx))
+                                        }
+                                        pendingUndoTx = null
+                                        bannerToast = "已恢复"
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1937,6 +1955,26 @@ fun SimpleLedgerApp(
     } // end bg-ambient Box
 
 
+    if (showClearSampleConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearSampleConfirm = false },
+            containerColor = c.cardBg,
+            title = { Text("清空示例账单？", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.textPrimary) },
+            text = { Text("将清空当前示例记录并开始记下你的真实账单。", fontSize = 13.sp, color = c.textSecondary) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearSampleConfirm = false
+                    onUpdateState(state.copy(transactions = emptyList(), isSample = false))
+                    pendingUndoTx = null
+                    bannerToast = "已清空示例账单"
+                }) { Text("清空重记", color = c.expenseRed, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearSampleConfirm = false }) { Text("取消", color = c.textSecondary) }
+            }
+        )
+    }
+
     if (showExportDialog) {
         AlertDialog(
             onDismissRequest = { showExportDialog = false },
@@ -1996,6 +2034,15 @@ fun SimpleLedgerApp(
                 editingTx = tx
                 ocrPrefill = null
                 showTxSheet = true
+            },
+            undoMessage = if (bannerToast == "已删除" && pendingUndoTx != null) "已删除" else null,
+            onUndoDelete = {
+                val u = pendingUndoTx
+                if (u != null && state.transactions.none { it.id == u.id }) {
+                    onUpdateState(state.copy(transactions = state.transactions + u))
+                }
+                pendingUndoTx = null
+                bannerToast = "已恢复"
             }
         )
     }
@@ -2105,10 +2152,11 @@ fun SimpleLedgerApp(
                 }
             },
             onDelete = { id ->
-                onUpdateState(state.copy(transactions = state.transactions.filterNot { it.id == id }))
+                val removed = state.transactions.firstOrNull { it.id == id }
+                if (removed != null) deleteTxWithUndo(removed)
+                else onUpdateState(state.copy(transactions = state.transactions.filterNot { it.id == id }))
                 showTxSheet = false
                 editingTx = null
-                Toast.makeText(ctx, "已删除", Toast.LENGTH_SHORT).show()
             }
         )
     }
@@ -2130,9 +2178,8 @@ fun SimpleLedgerApp(
             },
             dismissButton = {
                 TextButton(onClick = {
-                    onUpdateState(state.copy(transactions = state.transactions.filterNot { it.id == target.id }))
+                    deleteTxWithUndo(target)
                     actionTargetTx = null
-                    Toast.makeText(ctx, "已删除", Toast.LENGTH_SHORT).show()
                 }) { Text("删除", color = c.expenseRed, fontWeight = FontWeight.Bold) }
             }
         )
@@ -2211,6 +2258,31 @@ private fun NavTabItem(
     }
 }
 
+private fun formatFriendlyDate(dateStr: String): String {
+    return try {
+        val parts = dateStr.split("-")
+        if (parts.size != 3) return dateStr
+        val y = parts[0].toInt()
+        val m = parts[1].toInt()
+        val d = parts[2].toInt()
+        val now = java.util.Calendar.getInstance()
+        val todayY = now.get(java.util.Calendar.YEAR)
+        val todayM = now.get(java.util.Calendar.MONTH) + 1
+        val todayD = now.get(java.util.Calendar.DAY_OF_MONTH)
+        if (y == todayY && m == todayM && d == todayD) return "今天"
+        val yest = java.util.Calendar.getInstance().apply { add(java.util.Calendar.DAY_OF_YEAR, -1) }
+        if (y == yest.get(java.util.Calendar.YEAR) && m == yest.get(java.util.Calendar.MONTH) + 1 && d == yest.get(java.util.Calendar.DAY_OF_MONTH)) {
+            return "昨天"
+        }
+        val cal = java.util.Calendar.getInstance().apply { set(y, m - 1, d) }
+        val weekNames = arrayOf("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+        val week = weekNames[(cal.get(java.util.Calendar.DAY_OF_WEEK) - 1).coerceIn(0, 6)]
+        if (y == todayY) "${m}月${d}日 $week" else "${y}年${m}月${d}日 $week"
+    } catch (_: Exception) {
+        dateStr
+    }
+}
+
 @Composable
 private fun ReceiptUpperContent(
     rp: ReceiptPalette,
@@ -2220,14 +2292,17 @@ private fun ReceiptUpperContent(
     remaining: Double,
     daysLeft: Int,
     dailyAllow: Double,
-    showDailyAllow: Boolean
+    showDailyAllow: Boolean,
+    rawRatio: Float = 0f
 ) {
     val nowCal = remember { java.util.Calendar.getInstance() }
     val curYM = nowCal.get(java.util.Calendar.YEAR) * 12 + nowCal.get(java.util.Calendar.MONTH)
     val viewYM = viewYear * 12 + viewMonth
+    val overPct = kotlin.math.round(((rawRatio - 1f).coerceAtLeast(0f)) * 100f).toInt()
     val statusText = when {
-        viewYM < curYM -> "已结束"
+        viewYM < curYM -> if (isOverBudget) "已结束 · 超支 $overPct%" else "已结束"
         viewYM > curYM -> "未开始"
+        isOverBudget -> "超支 $overPct% · 剩 $daysLeft 天"
         showDailyAllow -> "剩 $daysLeft 天 · ${formatMoney(dailyAllow)}/天"
         else -> "剩 $daysLeft 天"
     }
@@ -2941,6 +3016,27 @@ fun SettingsScreen(
 
     if (showChangelog) {
         val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.5.4 · 2026-12-30" to listOf(
+                "去掉记账页快捷金额按钮，新建账单时自动聚焦金额框弹出数字键盘（编辑旧账单不弹）",
+                "首页日期分组显示「今天」「昨天」或「12月27日 周日」（跨年带年份）",
+                "超支票卡直接显示超支百分比；含 AA 冲抵的账单副标题同步标注原付/实付金额"
+            ),
+            "正式版 v1.5.3 · 2026-12-30" to listOf(
+                "「撤销」严格只跟随「已删除」，显示其他提示时自动清空待撤销记录",
+                "月历弹窗内删除账单后，弹窗顶部同步显示可点的「撤销」提示条",
+                "迁移前自动备份写入失败时保留原账本文件，不再继续覆盖",
+                "示例账单「清空重记」增加二次确认弹窗"
+            ),
+            "正式版 v1.5.2 · 2026-12-30" to listOf(
+                "修复分类迁移前备份时机：改为解析改名之前检测并备份原始 ledger_state.json",
+                "修复「美团单车」「美团打车」被误归「正餐」的问题（交通优先于美团外卖）",
+                "左滑、长按、编辑页三处删除统一支持 4.5 秒胶囊「撤销」，恢复完整字段与冲抵关联"
+            ),
+            "正式版 v1.5.1 · 2026-12-30" to listOf(
+                "重构支出分类为 12 个清晰单层分类（正餐、零食饮品、社交人情、服饰美妆、交通、学习、娱乐、日用、通讯订阅、住宿水电、医疗、其他支出）",
+                "启动与导入旧备份/CSV 时自动备份原文件并无损迁移历史账单、已学习规则与重名自定义分类；修复 classifyMerchant 旧分类名不一致问题",
+                "去掉电子票据顶底生硬横线，保留更自然的双层柔和阴影与纸面渐变悬浮感"
+            ),
             "正式版 v1.5.0 · 2026-12-30" to listOf(
                 "电子票据卡片移除重复月份与「剩余预算」标签；历史月份显示「已结束」，未来月份显示「未开始」；点击票据直达预算设置",
                 "记一笔「识图」入口缩至标题栏右上角图标；新增金额两位小数校验与空金额错误提示",

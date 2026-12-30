@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -756,6 +758,13 @@ fun TransactionEditorSheet(
     val c = LocalLedgerColors.current
     var txType by remember(editing, ocrPrefill) { mutableStateOf(ocrPrefill?.type ?: editing?.type ?: "expense") }
     var amountError by remember(editing, ocrPrefill) { mutableStateOf<String?>(null) }
+    val amountFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(editing) {
+        if (editing == null) {
+            kotlinx.coroutines.delay(180)
+            try { amountFocusRequester.requestFocus() } catch (_: Exception) {}
+        }
+    }
     var amountText by remember(editing, ocrPrefill) {
         mutableStateOf(
             when {
@@ -910,31 +919,8 @@ fun TransactionEditorSheet(
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 shape = RoundedCornerShape(18.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().focusRequester(amountFocusRequester)
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf("8", "12", "18", "25", "50", "100").forEach { q ->
-                    Surface(
-                        onClick = { amountText = q; amountError = null },
-                        shape = RoundedCornerShape(10.dp),
-                        color = c.subtleBg,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            "¥$q",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = c.textPrimary,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
-                    }
-                }
-            }
-
             // Category Grid (Option B tiles)
             Text("选择分类", fontSize = 12.sp, color = c.textSecondary)
             val rows = (cats + listOf(null)).chunked(4)
@@ -1728,7 +1714,9 @@ fun CalendarLedgerSheet(
     initialMonth: Int,
     onDismiss: () -> Unit,
     onSelectMonth: (Int, Int) -> Unit,
-    onEditTx: (TransactionItem) -> Unit
+    onEditTx: (TransactionItem) -> Unit,
+    undoMessage: String? = null,
+    onUndoDelete: (() -> Unit)? = null
 ) {
     val c = LocalLedgerColors.current
     var calYear by remember(initialYear) { mutableIntStateOf(initialYear) }
@@ -1839,6 +1827,34 @@ fun CalendarLedgerSheet(
                     }
                     IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
                         Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = c.textSecondary)
+                    }
+                }
+
+                if (undoMessage != null && onUndoDelete != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (c.isDark) Color(0xFF1F2937) else Color(0xFF1E293B),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(undoMessage, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "撤销",
+                                color = lerp(c.brand.p500, Color.White, 0.50f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable { onUndoDelete() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
 

@@ -10,7 +10,7 @@ data class TransactionItem(
     val id: String = UUID.randomUUID().toString().take(12),
     val type: String = "expense", // "expense" | "income"
     val amount: Double = 0.0,
-    val category: String = "食堂餐饮",
+    val category: String = "正餐",
     val date: String = "", // yyyy-MM-dd
     val method: String = "微信支付",
     val note: String = "",
@@ -66,18 +66,18 @@ data class CategoryMeta(
 )
 
 val EXPENSE_CATEGORIES = listOf(
-    CategoryMeta("食堂餐饮", "restaurant", Color(0xFF5A8569), "#5A8569"),
-    CategoryMeta("外卖", "takeout", Color(0xFFD0824F), "#D0824F"),
-    CategoryMeta("饮品", "coffee", Color(0xFFC98A54), "#C98A54"),
-    CategoryMeta("零食", "snack", Color(0xFF5C9B84), "#5C9B84"),
-    CategoryMeta("交通出行", "bus", Color(0xFF5A80B8), "#5A80B8"),
-    CategoryMeta("学习资料", "book", Color(0xFF787CB5), "#787CB5"),
-    CategoryMeta("日用百货", "bag", Color(0xFFC47E96), "#C47E96"),
-    CategoryMeta("娱乐社交", "game", Color(0xFF8E7DB8), "#8E7DB8"),
-    CategoryMeta("服饰", "shirt", Color(0xFFC97580), "#C97580"),
-    CategoryMeta("医疗健康", "health", Color(0xFF5C9B95), "#5C9B95"),
-    CategoryMeta("住宿水电", "home", Color(0xFFC49F4D), "#C49F4D"),
-    CategoryMeta("其他支出", "more", Color(0xFF7A8694), "#7A8694")
+    CategoryMeta("正餐", "restaurant", Color(0xFFE06C5A), "#E06C5A"),
+    CategoryMeta("零食饮品", "coffee", Color(0xFFE5A048), "#E5A048"),
+    CategoryMeta("社交人情", "gift", Color(0xFFD9788F), "#D9788F"),
+    CategoryMeta("服饰美妆", "shirt", Color(0xFFB47BA8), "#B47BA8"),
+    CategoryMeta("交通", "bus", Color(0xFF5B88C9), "#5B88C9"),
+    CategoryMeta("学习", "book", Color(0xFF6C72C4), "#6C72C4"),
+    CategoryMeta("娱乐", "game", Color(0xFF8E73C7), "#8E73C7"),
+    CategoryMeta("日用", "bag", Color(0xFF58A095), "#58A095"),
+    CategoryMeta("通讯订阅", "phone", Color(0xFF4E99B5), "#4E99B5"),
+    CategoryMeta("住宿水电", "home", Color(0xFF8A9668), "#8A9668"),
+    CategoryMeta("医疗", "health", Color(0xFF5C9E7A), "#5C9E7A"),
+    CategoryMeta("其他支出", "more", Color(0xFF8B93A0), "#8B93A0")
 )
 
 val INCOME_CATEGORIES = listOf(
@@ -152,8 +152,10 @@ fun parseHexColor(hex: String, fallback: Color = Color(0xFF7A8694)): Color {
 
 fun getAllCategories(state: LedgerState, type: String): List<CategoryMeta> {
     val builtins = if (type == "income") INCOME_CATEGORIES else EXPENSE_CATEGORIES
+    val builtinNames = builtins.map { it.name }.toSet()
     val custom = state.customCategories
-        .filter { it.type == type }
+        .filter { it.type == type && it.name.isNotBlank() && it.name !in builtinNames }
+        .distinctBy { it.name }
         .map { CategoryMeta(it.name, it.iconKey, parseHexColor(it.colorHex), it.colorHex, it.customIconStrokes) }
     return builtins.dropLast(1) + custom + builtins.last()
 }
@@ -163,10 +165,69 @@ fun getCatMeta(state: LedgerState, name: String, type: String): CategoryMeta {
     return all.firstOrNull { it.name == name } ?: all.last()
 }
 
+private val DRINK_OR_SNACK_HINT_KEYWORDS = listOf(
+    "瑞幸", "星巴克", "奶茶", "喜茶", "蜜雪", "茶百道", "霸王茶姬", "古茗",
+    "一点点", "咖啡", "拿铁", "果茶", "柠檬茶", "冰淇淋", "甜品", "蛋糕", "面包", "酸奶", "零食", "水果"
+)
+
+fun migrateCategoryName(oldName: String, note: String = "", type: String = "expense"): String {
+    if (type == "income") return oldName
+    return when (oldName) {
+        "食堂餐饮", "外卖" -> "正餐"
+        "饮品", "零食", "零食水果" -> "零食饮品"
+        "外卖奶茶" -> {
+            val lower = note.lowercase()
+            if (DRINK_OR_SNACK_HINT_KEYWORDS.any { lower.contains(it.lowercase()) }) "零食饮品" else "正餐"
+        }
+        "交通出行" -> "交通"
+        "日用百货", "数码电器" -> "日用"
+        "学习资料" -> "学习"
+        "娱乐社交" -> "娱乐"
+        "服饰", "服饰鞋帽" -> "服饰美妆"
+        "医疗健康" -> "医疗"
+        "住宿水电" -> "住宿水电"
+        else -> oldName
+    }
+}
+
+fun migrateLedgerState(state: LedgerState): Pair<LedgerState, Boolean> {
+    var changed = false
+    val builtinExpenseNames = EXPENSE_CATEGORIES.map { it.name }.toSet()
+    val migratedTx = state.transactions.map { tx ->
+        val nextCat = migrateCategoryName(tx.category, tx.note, tx.type)
+        if (nextCat != tx.category) {
+            changed = true
+            tx.copy(category = nextCat)
+        } else {
+            tx
+        }
+    }
+    val migratedRules = state.learnedRules.mapValues { (kw, oldCat) ->
+        val nextCat = migrateCategoryName(oldCat, kw, "expense")
+        if (nextCat != oldCat) changed = true
+        nextCat
+    }
+    val filteredCustom = state.customCategories.filterNot { custom ->
+        val collides = custom.type == "expense" && custom.name in builtinExpenseNames
+        if (collides) changed = true
+        collides
+    }
+    val nextState = if (changed) {
+        state.copy(
+            transactions = migratedTx,
+            learnedRules = migratedRules,
+            customCategories = filteredCustom
+        )
+    } else state
+    return nextState to changed
+}
+
 fun classifyMerchant(text: String, type: String, learnedRules: Map<String, String>): String {
     val lower = text.lowercase()
     for ((kw, cat) in learnedRules) {
-        if (kw.isNotBlank() && lower.contains(kw.lowercase())) return cat
+        if (kw.isNotBlank() && lower.contains(kw.lowercase())) {
+            return migrateCategoryName(cat, text, type)
+        }
     }
     if (type == "income") {
         return when {
@@ -177,20 +238,18 @@ fun classifyMerchant(text: String, type: String, learnedRules: Map<String, Strin
             else -> "其他收入"
         }
     }
-    // Restaurant priority before delivery platforms
-    if (listOf("食堂", "餐饮美食", "下馆子", "三餐", "拉面", "牛肉面", "隆江", "猪脚饭", "麻辣烫", "麻辣香锅", "麦当劳", "肯德基", "汉堡", "餐厅", "饭店", "小馆", "面馆", "米线", "盖浇饭", "早餐", "午饭", "晚饭", "夜宵", "小吃", "烧烤", "火锅", "新白鹿").any { lower.contains(it) }) {
-        return "食堂餐饮"
-    }
     return when {
-        listOf("瑞幸", "星巴克", "奶茶", "喜茶", "蜜雪", "茶百道", "霸王茶姬", "古茗", "一点点", "咖啡", "美团", "饿了么", "外卖").any { lower.contains(it) } -> "外卖奶茶"
-        listOf("水果", "零食", "酸奶", "面包", "甜品", "蛋糕", "好利来", "三只松鼠", "沃尔玛", "盒马").any { lower.contains(it) } -> "零食水果"
-        listOf("地铁", "公交", "滴滴", "打车", "高铁", "火车", "机票", "市民卡", "单车", "哈啰", "青桔", "加油", "12306").any { lower.contains(it) } -> "交通出行"
-        listOf("打印", "复印", "书", "教材", "资料", "文具", "高数", "考研", "课程", "考试").any { lower.contains(it) } -> "学习资料"
-        listOf("steam", "valve", "游戏", "电影", "猫眼", "淘票票", "ktv", "聚餐", "剧本杀", "网吧", "bilibili", "会员", "腾讯视频", "网易云", "qq音乐").any { lower.contains(it) } -> "娱乐社交"
-        listOf("药", "医院", "门诊", "体检", "牙科", "口罩", "维生素", "健身").any { lower.contains(it) } -> "医疗健康"
-        listOf("电费", "水费", "宿舍", "房租", "物业", "宽带", "话费", "流量").any { lower.contains(it) } -> "住宿水电"
+        listOf("聚餐", "请客", "礼物", "随礼", "红包", "生日").any { lower.contains(it) } -> "社交人情"
+        listOf("话费", "流量", "宽带", "会员", "订阅", "bilibili", "腾讯视频", "网易云", "qq音乐", "icloud", "spotify").any { lower.contains(it) } -> "通讯订阅"
+        listOf("美团单车", "美团打车", "地铁", "公交", "滴滴", "打车", "高铁", "火车", "机票", "市民卡", "单车", "哈啰", "青桔", "加油", "12306").any { lower.contains(it) } -> "交通"
+        listOf("瑞幸", "星巴克", "奶茶", "喜茶", "蜜雪", "茶百道", "霸王茶姬", "古茗", "一点点", "咖啡", "拿铁", "水果", "零食", "酸奶", "面包", "甜品", "蛋糕", "好利来", "三只松鼠", "盒马").any { lower.contains(it) } -> "零食饮品"
+        listOf("食堂", "餐饮美食", "下馆子", "三餐", "拉面", "牛肉面", "隆江", "猪脚饭", "麻辣烫", "麻辣香锅", "麦当劳", "肯德基", "汉堡", "餐厅", "饭店", "小馆", "面馆", "米线", "盖浇饭", "早餐", "午饭", "晚饭", "夜宵", "小吃", "烧烤", "火锅", "新白鹿", "美团", "饿了么", "外卖").any { lower.contains(it) } -> "正餐"
+        listOf("打印", "复印", "书", "教材", "资料", "文具", "高数", "考研", "课程", "考试").any { lower.contains(it) } -> "学习"
+        listOf("steam", "valve", "游戏", "电影", "猫眼", "淘票票", "ktv", "剧本杀", "网吧").any { lower.contains(it) } -> "娱乐"
+        listOf("药", "医院", "门诊", "体检", "牙科", "口罩", "维生素", "健身").any { lower.contains(it) } -> "医疗"
+        listOf("电费", "水费", "宿舍", "房租", "物业").any { lower.contains(it) } -> "住宿水电"
         listOf("衣服", "卫衣", "鞋", "优衣库", "美妆", "护肤", "理发", "剪发").any { lower.contains(it) } -> "服饰美妆"
-        listOf("洗衣", "纸巾", "抽纸", "洗发", "牙膏", "超市", "便利店", "全家", "罗森", "拼多多", "淘宝", "京东", "快递").any { lower.contains(it) } -> "日用百货"
+        listOf("洗衣", "纸巾", "抽纸", "洗发", "牙膏", "超市", "便利店", "全家", "罗森", "拼多多", "淘宝", "京东", "快递", "沃尔玛").any { lower.contains(it) } -> "日用"
         else -> "其他支出"
     }
 }
