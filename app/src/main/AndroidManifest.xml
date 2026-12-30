@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-        <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 纯本地应用：仅通知权限、无 INTERNET；关闭系统云备份，账本只存 filesDir -->
+    <!-- 纯本地应用：仅通知权限、无 INTERNET；关闭系统云备份，账本只存 filesDir -->
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
