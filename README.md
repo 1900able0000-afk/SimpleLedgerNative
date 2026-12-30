@@ -135,6 +135,8 @@ gradle assembleDebug --no-daemon
 
 本项目由作者主导设计与测试；主要开发实现由 Gemini 执行，WorkBuddy（腾讯混元 Hy）辅助排查问题与整理开源配置，ChatGPT 与 Claude 在方案讨论中提供了灵感。
 
+产品设计思路参考了 [BeeCount](https://github.com/TNT-Likely/BeeCount) 与 [Money-Swield](https://github.com/skj-skj/Money-Swield)，本项目为 Kotlin + Jetpack Compose 独立实现。
+
 ## 许可证
 
 [MIT](LICENSE) —— 可自由使用、修改与分发，请保留版权声明。
