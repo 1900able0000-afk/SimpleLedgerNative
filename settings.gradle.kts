@@ -1,3 +1,4 @@
+// 依赖仓库统一在此管理，禁止模块自行声明 repositories
 pluginManagement {
     repositories {
         google()
