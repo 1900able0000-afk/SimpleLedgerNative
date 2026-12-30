@@ -130,7 +130,11 @@ class MainActivity : ComponentActivity() {
     private val createXlsxLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")) { uri ->
         if (uri != null) onXlsxExportRequested?.invoke(uri)
     }
-    private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
+    private val notifPermLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            Toast.makeText(this, "需要允许通知权限才能提醒", Toast.LENGTH_LONG).show()
+        }
+    }
     private val openBillCsvLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onBillCsvImportRequested?.invoke(uri)
     }
@@ -152,6 +156,7 @@ class MainActivity : ComponentActivity() {
             var showWelcome by remember { mutableStateOf(true) }
             var splashProgress by remember { mutableFloatStateOf(0f) }
             var showFeatureGuide by remember { mutableStateOf(isFresh) }
+            var guideInjectedSample by remember { mutableStateOf(false) }
             var showQuickSetup by remember { mutableStateOf(isFresh) }
             val setupLiftProgress = remember { Animatable(if (isFresh) 0f else 1f) }
 
@@ -181,6 +186,10 @@ class MainActivity : ComponentActivity() {
 
             fun liftSetupCard(launchGuide: Boolean) {
                 if (launchGuide) {
+                    if (state.transactions.isEmpty()) {
+                        guideInjectedSample = true
+                        updateState(state.copy(transactions = buildSampleTransactions(), isSample = true))
+                    }
                     showFeatureGuide = true
                     requestedTab = "home"
                     requestedTabNonce++
@@ -338,6 +347,10 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onFinish = {
                                     showFeatureGuide = false
+                                    if (guideInjectedSample) {
+                                        guideInjectedSample = false
+                                        updateState(state.copy(transactions = emptyList(), isSample = false))
+                                    }
                                     statsScrollTarget = 0
                                     statsScrollNonce++
                                     requestedTab = "home"
@@ -367,6 +380,10 @@ class MainActivity : ComponentActivity() {
                                 onThemeColorChange = { colorKey -> updateState(state.copy(themeColor = colorKey)) },
                                 onDismiss = {
                                     updateState(state.copy(welcomed = true))
+                                    if (guideInjectedSample) {
+                                        guideInjectedSample = false
+                                        updateState(state.copy(transactions = emptyList(), isSample = false, welcomed = true))
+                                    }
                                     liftSetupCard(launchGuide = false)
                                     showFeatureGuide = false
                                 },
@@ -596,9 +613,10 @@ fun SimpleLedgerApp(
     val dailyAllow = if (remaining > 0) remaining / daysLeft else 0.0
     val pct = if (activeBudget > 0) (activeUsed / activeBudget).coerceIn(0.0, 1.0).toFloat() else 0f
 
-    val filteredTx = remember(monthTx, searchQuery, typeFilter) {
+    val filteredTx = remember(monthTx, state.transactions, searchQuery, typeFilter) {
         val q = searchQuery.trim().lowercase()
-        monthTx.filter { t ->
+        val sourceList = if (q.isNotEmpty()) state.transactions else monthTx
+        sourceList.filter { t ->
             (typeFilter == "all" || t.type == typeFilter) &&
                 (q.isEmpty() || "${t.category} ${t.note} ${t.method} ${t.date}".lowercase().contains(q))
         }.sortedByDescending { it.date }
@@ -608,13 +626,13 @@ fun SimpleLedgerApp(
         enabled = showTxSheet || showCustomCatSheet || actionTargetTx != null || statsDetailTitle != null || showCalendarSheet || activeTab != "home"
     ) {
         when {
+            showCustomCatSheet -> showCustomCatSheet = false
+            actionTargetTx != null -> actionTargetTx = null
             showTxSheet -> {
                 showTxSheet = false
                 editingTx = null
                 ocrPrefill = null
             }
-            actionTargetTx != null -> actionTargetTx = null
-            showCustomCatSheet -> showCustomCatSheet = false
             statsDetailTitle != null -> {
                 statsDetailTitle = null
                 statsDetailItems = emptyList()
@@ -839,6 +857,13 @@ fun SimpleLedgerApp(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) {
+                                            activeTab = "settings"
+                                            budgetScrollTrigger++
+                                        }
                                         .shadow(
                                             elevation = 12.dp,
                                             shape = intactShape,
@@ -1149,7 +1174,7 @@ fun SimpleLedgerApp(
                                         Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(17.dp))
                                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                             if (searchQuery.isEmpty()) {
-                                                Text("搜索备注、分类或方式", fontSize = 12.5.sp, color = c.textSecondary)
+                                                Text("搜索备注、分类、方式或日期", fontSize = 12.5.sp, color = c.textSecondary)
                                             }
                                             androidx.compose.foundation.text.BasicTextField(
                                                 value = searchQuery,
@@ -1207,8 +1232,18 @@ fun SimpleLedgerApp(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Text("还没有账单记录", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = c.textPrimary)
-                                        Text("点击下方「+」记下第一笔", fontSize = 12.sp, color = c.textSecondary)
+                                        val hasFilter = searchQuery.isNotBlank() || typeFilter != "all"
+                                        Text(
+                                            if (hasFilter) "没有匹配的账单" else "还没有账单记录",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = c.textPrimary
+                                        )
+                                        Text(
+                                            if (hasFilter) "换个关键词或筛选条件试试" else "点击下方「+」记下第一笔",
+                                            fontSize = 12.sp,
+                                            color = c.textSecondary
+                                        )
                                     }
                                 }
                             }
@@ -1397,7 +1432,7 @@ fun SimpleLedgerApp(
                                                                             Column {
                                                                                 Text(tx.category, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                                                                                 Text(
-                                                                                    "${tx.note.ifBlank { tx.method }} · ${tx.method}",
+                                                                                    if (tx.note.isBlank()) tx.method else "${tx.note} · ${tx.method}",
                                                                                     fontSize = 11.sp,
                                                                                     color = c.textSecondary,
                                                                                     maxLines = 1,
@@ -1765,7 +1800,7 @@ fun SimpleLedgerApp(
             }
 
             // Floating bottom bar overlay (no Scaffold bottomBar slot -> ZERO horizontal cut-off band!)
-            val isSearching = activeTab == "home" && searchQuery.isNotEmpty()
+            val isSearching = false
             AnimatedVisibility(
                 visible = !isSearching,
                 enter = fadeIn(tween(180)),
@@ -2187,60 +2222,35 @@ private fun ReceiptUpperContent(
     dailyAllow: Double,
     showDailyAllow: Boolean
 ) {
-    Column(
+    val nowCal = remember { java.util.Calendar.getInstance() }
+    val curYM = nowCal.get(java.util.Calendar.YEAR) * 12 + nowCal.get(java.util.Calendar.MONTH)
+    val viewYM = viewYear * 12 + viewMonth
+    val statusText = when {
+        viewYM < curYM -> "已结束"
+        viewYM > curYM -> "未开始"
+        showDailyAllow -> "剩 $daysLeft 天 · ${formatMoney(dailyAllow)}/天"
+        else -> "剩 $daysLeft 天"
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    Icons.Outlined.ReceiptLong,
-                    contentDescription = null,
-                    tint = rp.textSecondary,
-                    modifier = Modifier.size(12.dp)
-                )
-                Text(
-                    "${viewYear}年${viewMonth + 1}月",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = rp.textSecondary
-                )
-            }
-            Text(
-                if (isOverBudget) "已超支" else "剩余预算",
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = rp.textSecondary
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Text(
-                (if (isOverBudget || remaining < 0) "-" else "") + formatMoney(kotlin.math.abs(remaining)),
-                fontSize = 26.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = rp.textPrimary
-            )
-            Text(
-                if (showDailyAllow) "剩 $daysLeft 天 · ${formatMoney(dailyAllow)}/天" else "剩 $daysLeft 天",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = rp.textSecondary,
-                modifier = Modifier.padding(bottom = 3.dp)
-            )
-        }
+        Text(
+            (if (isOverBudget || remaining < 0) "-" else "") + formatMoney(kotlin.math.abs(remaining)),
+            fontSize = 27.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = rp.textPrimary
+        )
+        Text(
+            statusText,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = rp.textSecondary,
+            modifier = Modifier.padding(bottom = 3.dp)
+        )
     }
 }
 
@@ -2704,12 +2714,20 @@ fun SettingsScreen(
                     )
                     Button(
                         onClick = {
-                            val m = budgetText.toDoubleOrNull()?.takeIf { it > 0 } ?: state.budget
+                            val m = budgetText.toDoubleOrNull()
+                            if (state.budgetMode != "staged" && (m == null || m <= 0.0)) {
+                                Toast.makeText(ctx, "请输入大于 0 的预算金额", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             val normalized = stageDrafts.map { it.copy(label = "${it.startDay}-${it.endDay}号") }
-                            val totalStaged = normalized.sumOf { it.amount }.takeIf { it > 0 } ?: m
+                            val totalStaged = normalized.sumOf { it.amount }
+                            if (state.budgetMode == "staged" && totalStaged <= 0.0) {
+                                Toast.makeText(ctx, "分段预算总额需大于 0", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
                             onUpdateState(
                                 state.copy(
-                                    budget = if (state.budgetMode == "staged") totalStaged else m,
+                                    budget = if (state.budgetMode == "staged") totalStaged else m!!,
                                     budgetStages = normalized
                                 )
                             )
@@ -2865,7 +2883,7 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    "简易账本 正式版 v1.4.8",
+                    "简易账本 正式版 v${remember { try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "1.5.0" } catch (_: Exception) { "1.5.0" } }}",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.textSecondary,
@@ -2923,6 +2941,16 @@ fun SettingsScreen(
 
     if (showChangelog) {
         val entries: List<Pair<String, List<String>>> = listOf(
+            "正式版 v1.5.0 · 2026-12-30" to listOf(
+                "电子票据卡片移除重复月份与「剩余预算」标签；历史月份显示「已结束」，未来月份显示「未开始」；点击票据直达预算设置",
+                "记一笔「识图」入口缩至标题栏右上角图标；新增金额两位小数校验与空金额错误提示",
+                "新手引导在空账本下临时加载示例数据，结束或跳过自动清空",
+                "修复弹窗叠加按返回键丢失编辑内容、空备注重复显示支付方式、搜索隐藏底栏与版本号显示问题；支持跨月搜索与真实通知权限提示"
+            ),
+            "正式版 v1.4.9 · 2026-12-30" to listOf(
+                "电子票据卡片升级：7 套主题独立渐变、纸面高光、双层柔和阴影与精细撕票线",
+                "首页紧凑度优化：42dp 搜索框、柔和筛选胶囊、34dp 分类图标与 48dp 悬浮加号"
+            ),
             "正式版 v1.4.8 · 2026-12-30" to listOf(
                 "修复日历弹窗编辑单条后边缘返回直接回主界面的问题（移除提前关闭）",
                 "修复切换 Tab 回「设置」时顶栏遮罩闪烁透出下方卡片的问题",

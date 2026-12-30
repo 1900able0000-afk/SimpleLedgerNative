@@ -755,6 +755,7 @@ fun TransactionEditorSheet(
 ) {
     val c = LocalLedgerColors.current
     var txType by remember(editing, ocrPrefill) { mutableStateOf(ocrPrefill?.type ?: editing?.type ?: "expense") }
+    var amountError by remember(editing, ocrPrefill) { mutableStateOf<String?>(null) }
     var amountText by remember(editing, ocrPrefill) {
         mutableStateOf(
             when {
@@ -807,64 +808,37 @@ fun TransactionEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(if (editing == null) "记一笔" else "编辑账单", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = c.textPrimary)
-                IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = c.textSecondary, modifier = Modifier.size(20.dp))
-                }
-            }
-
-            // Restored dashed-border OCR screenshot upload showcase
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(c.brand.p500.copy(alpha = if (c.isDark) 0.14f else 0.08f))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onRequestOcr
-                    )
-            ) {
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawRoundRect(
-                        color = if (ocrPrefill != null) c.brand.p600 else c.dashedLine,
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx(), 16.dp.toPx()),
-                        style = Stroke(
-                            width = 1.4.dp.toPx(),
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                        )
-                    )
-                }
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(c.brand.p500.copy(alpha = 0.18f)),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        onClick = onRequestOcr,
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (ocrPrefill != null) c.brand.p500.copy(alpha = if (c.isDark) 0.28f else 0.18f) else c.subtleBg
                     ) {
-                        Icon(
-                            Icons.Outlined.ImageSearch,
-                            contentDescription = null,
-                            tint = if (c.isDark) Color.White else c.brand.p700,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.ImageSearch,
+                                contentDescription = "截图识别",
+                                tint = if (c.isDark) Color.White else c.brand.p700,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                if (ocrPrefill != null) "已识图" else "识图",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (c.isDark) Color.White else c.brand.p700
+                            )
+                        }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            if (ocrPrefill != null) "已识别并填充账单" else "截图识别自动记账",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = c.textPrimary
-                        )
-
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = c.textSecondary, modifier = Modifier.size(20.dp))
                     }
-                    Text("选图", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (c.isDark) c.brand.p500 else c.brand.p700)
                 }
             }
 
@@ -916,7 +890,20 @@ fun TransactionEditorSheet(
             // Amount Input + Quick Amount Row
             OutlinedTextField(
                 value = amountText,
-                onValueChange = { amountText = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                onValueChange = { raw ->
+                    val cleaned = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                    val dotIdx = cleaned.indexOf('.')
+                    val sanitized = if (dotIdx >= 0) {
+                        val intPart = cleaned.substring(0, dotIdx).take(7)
+                        val decPart = cleaned.substring(dotIdx + 1).replace(".", "").take(2)
+                        "$intPart.$decPart"
+                    } else {
+                        cleaned.take(7)
+                    }
+                    amountText = sanitized
+                    if (amountError != null && (sanitized.toDoubleOrNull() ?: 0.0) > 0.0) amountError = null
+                },
+                isError = amountError != null,
                 placeholder = { Text("0.00") },
                 prefix = { Text("¥ ", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = c.textSecondary) },
                 textStyle = LocalTextStyle.current.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
@@ -931,7 +918,7 @@ fun TransactionEditorSheet(
             ) {
                 listOf("8", "12", "18", "25", "50", "100").forEach { q ->
                     Surface(
-                        onClick = { amountText = q },
+                        onClick = { amountText = q; amountError = null },
                         shape = RoundedCornerShape(10.dp),
                         color = c.subtleBg,
                         modifier = Modifier.weight(1f)
@@ -1219,6 +1206,15 @@ fun TransactionEditorSheet(
         )
     }
 
+            if (amountError != null) {
+                Text(
+                    amountError!!,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = c.expenseRed,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 if (editing != null) {
                     OutlinedButton(
@@ -1232,8 +1228,12 @@ fun TransactionEditorSheet(
                 }
                 Button(
                     onClick = {
-                        val amt = amountText.toDoubleOrNull() ?: return@Button
-                        if (amt <= 0.0) return@Button
+                        val amt = amountText.toDoubleOrNull()
+                        if (amt == null || amt <= 0.0) {
+                            amountError = "请输入大于 0 的金额"
+                            return@Button
+                        }
+                        amountError = null
                         val item = TransactionItem(
                             id = editing?.id ?: java.util.UUID.randomUUID().toString().take(12),
                             type = txType,
