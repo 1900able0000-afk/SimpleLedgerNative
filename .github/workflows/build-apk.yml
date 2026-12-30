@@ -1,3 +1,4 @@
+# 自动执行单元测试、还原签名构建 Release，并发布到 GitHub Releases
 name: Build Android APK
 
 on:
@@ -5,6 +6,10 @@ on:
     branches: [ "main", "master" ]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
