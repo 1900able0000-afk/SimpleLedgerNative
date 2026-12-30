@@ -15,7 +15,7 @@
 
 ## 功能特性
 
-- **手动记账账**：快速记录收入与支出，按类目与商家归集
+- **手动记账**：快速记录收入与支出，按类目与商家归集
 - **账单批量导入与导出**：支持微信 `.xlsx` 与支付宝 `.csv`（UTF-8 / GB18030 自动识别），支持原生 `.xlsx` / `.csv` 导出
 - **AA / 垫付回款冲抵**：收入编辑或识图时可关联近期支出，统计/预算/饼图自动按净额计算
 - **月历净收支 & 撕孔进度票**：点击月份打开月历净收支视图；预算票卡撕孔进度连至凹陷，满 `100%` 自动上下撕开分离
@@ -54,7 +54,7 @@
 gradle assembleDebug --no-daemon
 ```
 
-产物位于 `app/build/outputs/apk/debug/app-debug.apk`。GitHub Actions 会在每次 push 到 `main` 时自动构建：配置签名 Secrets 时产出同签名 Release APK（`SimpleLedger-Release-APK`），否则产出 Debug APK（`SimpleLedger-Debug-APK`）。
+产物位于 `app/build/outputs/apk/debug/app-debug.apk`。GitHub Actions 会在每次 push 到 `main` 时自动执行单元测试与构建：配置签名 Secrets 时产出同签名 Release APK（`SimpleLedger-Release-APK`），并自动创建/更新同名 GitHub Release、上传 `SimpleLedger-v<版本号>.apk`；未配置 Secrets 时产出 Debug APK（`SimpleLedger-Debug-APK`）。
 
 ### 构建正式签名 Release APK
 
@@ -86,7 +86,7 @@ gradle assembleDebug --no-daemon
 - 不提交任何 `.jks`、`keystore.properties` 或明文密码；正式签名由 CI 从 Repository Secrets 读取。
 - 不修改 `app/build.gradle.kts` 中从 `keystore.properties` 读取签名的逻辑，不硬编码密码。
 - 不修改 `applicationId`（`com.beestudent.ledger.nativeapp`）与 `namespace`（`com.beestudent.ledger`）。
-- 每次发版递增 `versionCode`（当前 23，以 `app/build.gradle.kts` 为准）并同步更新 `versionName`，同时在 `CHANGELOG.md` 记录改动。
+- 每次发版递增 `versionCode`（当前 32，以 `app/build.gradle.kts` 为准）并同步更新 `versionName`，同时在 `CHANGELOG.md` 记录改动。
 - 若改动 `LedgerState` 的 JSON 结构，必须兼容旧版 `ledger_state.json`，避免老用户升级后账本丢失。
 - 分发时只提供 CI 产出的 `SimpleLedger-Release-APK`，不与 Debug 包混用。
 
@@ -95,22 +95,45 @@ gradle assembleDebug --no-daemon
 ```
 .
 ├── app/
-│   ├── build.gradle.kts          # 模块构建配置（签名从本地 keystore.properties 读取）
-│   ├── proguard-rules.pro
-│   └── src/main/
-│       ├── java/com/beestudent/ledger/   # Kotlin 源码
-│       ├── res/                          # 图标、主题与资源
-│       └── AndroidManifest.xml
-├── .github/workflows/build-apk.yml       # 自动构建与发版 CI
-├── docs/overview.png                     # 界面概览图
-├── CHANGELOG.md                          # 版本更新日志
-├── keystore.properties.example           # 本地签名配置模板
-└── LICENSE                               # MIT
+│   ├── build.gradle.kts                        # 模块构建配置：签名从本地 keystore.properties 读取
+│   ├── proguard-rules.pro                      # Release 混淆保留规则
+│   └── src/
+│       ├── main/
+│       │   ├── AndroidManifest.xml             # 权限与组件声明：仅 POST_NOTIFICATIONS，无 INTERNET
+│       │   ├── java/com/beestudent/ledger/
+│       │   │   ├── MainActivity.kt             # 应用入口与 Compose 界面装配
+│       │   │   ├── Components.kt               # 可复用 Compose 组件、票卡与弹窗
+│       │   │   ├── Models.kt                   # 账本数据模型、分类与统计逻辑
+│       │   │   ├── LedgerStore.kt              # ledger_state.json 读写、损坏备份与恢复
+│       │   │   ├── OcrParser.kt                # 小票 OCR 文本解析
+│       │   │   ├── ReminderScheduler.kt        # 每日提醒的定时与通知
+│       │   │   └── Theme.kt                    # 7 款莫兰迪主题色与深浅色外观
+│       │   └── res/
+│       │       ├── drawable-nodpi/             # 主题图标与开屏图资源
+│       │       ├── drawable/                   # 开屏透明占位矢量图
+│       │       ├── mipmap-*/                   # 各密度桌面图标（7 色）
+│       │       ├── mipmap-anydpi-v26/          # 自适应图标 XML
+│       │       ├── values/                     # 字符串、图标色与主题定义
+│       │       ├── values-night/               # 深色模式主题
+│       │       ├── values-v31/                 # Android 12+ 主题变体
+│       │       └── values-night-v31/           # Android 12+ 深色主题变体
+│       └── test/java/com/beestudent/ledger/
+│           └── CoreLogicTest.kt                # 核心逻辑单元测试（CI 自动执行）
+├── .github/workflows/build-apk.yml             # CI：单元测试、签名构建、自动发布 Release
+├── docs/overview.png                           # 界面概览图
+├── .gitignore                                  # 排除密钥、本地签名配置与打包产物
+├── build.gradle.kts                            # Gradle 根工程配置
+├── settings.gradle.kts                         # 仓库与模块设置
+├── gradle.properties                           # Gradle 全局参数
+├── keystore.properties.example                 # 本地签名配置模板（不含真实密码）
+├── CHANGELOG.md                                # 版本更新日志
+├── README.md                                   # 项目说明（本文件）
+└── LICENSE                                     # MIT 许可证
 ```
 
 ## 致谢
 
-本项目由作者主导设计与测试；开发过程中使用 Gemini 与 WorkBuddy（腾讯混元 Hy）辅助编写代码、排查问题与整理开源配置。
+本项目由作者主导设计与测试；主要开发实现由 Gemini 执行，WorkBuddy（腾讯混元 Hy）辅助排查问题与整理开源配置，ChatGPT 与 Claude 在方案讨论中提供了灵感。
 
 ## 许可证
 
