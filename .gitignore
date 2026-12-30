@@ -15,6 +15,8 @@ keystore.properties
 build/
 app/build/
 local.properties
+
+# 本地 IDE 与系统文件
 .idea/
 *.iml
 .DS_Store
