@@ -58,6 +58,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -686,11 +689,11 @@ fun SimpleLedgerApp(
                         IconButton(onClick = {
                             if (viewMonth == 0) { viewYear--; viewMonth = 11 } else viewMonth--
                         }) {
-                            Icon(Icons.Outlined.ChevronLeft, contentDescription = "上月", tint = c.textSecondary)
+                            Icon(Icons.Outlined.ChevronLeft, contentDescription = "上月", tint = c.textSecondary, modifier = Modifier.size(19.dp))
                         }
                         Surface(
                             onClick = { showCalendarSheet = true },
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(9.dp),
                             color = c.cardBg,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 if (activeTab == "home") onGuideTarget("month", coords)
@@ -699,15 +702,15 @@ fun SimpleLedgerApp(
                             Text(
                                 "${viewYear}年${viewMonth + 1}月",
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 color = c.textPrimary,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                         IconButton(onClick = {
                             if (viewMonth == 11) { viewYear++; viewMonth = 0 } else viewMonth++
                         }) {
-                            Icon(Icons.Outlined.ChevronRight, contentDescription = "下月", tint = c.textSecondary)
+                            Icon(Icons.Outlined.ChevronRight, contentDescription = "下月", tint = c.textSecondary, modifier = Modifier.size(19.dp))
                         }
                     }
                 }
@@ -752,8 +755,9 @@ fun SimpleLedgerApp(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topContentPad + 4.dp, bottom = 118.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                        // Budget Card (Ultra-slim tearable perforation progress ticket; snaps apart at >=100%)
+                        // Budget Card (Digital Receipt: sculpted notches, directional gradient, paper sheen, dual-layer ambient shadow)
                         item {
+                            val rp = remember(c.brand, c.isDark) { receiptPalette(c.brand, c.isDark) }
                             val rawRatio = if (activeBudget > 0) (activeUsed / activeBudget).toFloat() else 0f
                             val isOverBudget = activeBudget > 0 && rawRatio >= 1f
                             val overRatio = ((rawRatio - 1f) / 0.5f).coerceIn(0f, 1f) // 150% total spend = full overspend bar
@@ -762,98 +766,139 @@ fun SimpleLedgerApp(
                                 else -> if (c.isDark) Color(0xFFFB7185) else Color(0xFFDC2626)
                             }
                             val topLift by animateFloatAsState(
-                                targetValue = if (isOverBudget) -6f else 0f,
-                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                targetValue = if (isOverBudget) -5f else 0f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
                                 label = "ticketTopLift"
                             )
                             val topRot by animateFloatAsState(
-                                targetValue = if (isOverBudget) -1.3f else 0f,
-                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                targetValue = if (isOverBudget) -1.2f else 0f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
                                 label = "ticketTopRot"
                             )
                             val stubDrop by animateFloatAsState(
                                 targetValue = if (isOverBudget) 2f else 0f,
-                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
                                 label = "ticketStubDrop"
                             )
                             val stubRot by animateFloatAsState(
-                                targetValue = if (isOverBudget) 0.6f else 0f,
-                                animationSpec = spring(dampingRatio = 0.70f, stiffness = 260f),
+                                targetValue = if (isOverBudget) 0.5f else 0f,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
                                 label = "ticketStubRot"
                             )
 
                             val topShape = if (isOverBudget) {
-                                RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 8.dp, bottomEnd = 8.dp)
+                                RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 7.dp, bottomEnd = 7.dp)
                             } else {
                                 TicketCutoutShape(
-                                    topCorner = 20.dp,
+                                    topCorner = 18.dp,
                                     bottomCorner = 0.dp,
-                                    notchRadius = 7.dp,
+                                    notchRadius = 6.5.dp,
                                     notchYOffsetsPx = emptyList()
                                 )
                             }
                             val stubShape = if (isOverBudget) {
-                                RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                                RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
                             } else {
-                                RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+                                RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
                             }
 
                             var ticketNotchY by remember { mutableFloatStateOf(-1f) }
                             val intactShape = remember(ticketNotchY) {
                                 TicketCutoutShape(
-                                    topCorner = 20.dp,
-                                    bottomCorner = 20.dp,
-                                    notchRadius = 7.dp,
+                                    topCorner = 18.dp,
+                                    bottomCorner = 18.dp,
+                                    notchRadius = 6.5.dp,
                                     notchYOffsetsPx = if (ticketNotchY > 0f) listOf(ticketNotchY) else emptyList()
                                 )
                             }
 
-                            val topBrush = Brush.linearGradient(
-                                colors = listOf(c.brand.p600, c.brand.p700),
-                                start = Offset.Zero,
-                                end = Offset.Infinite
-                            )
-                            val stubBrush = Brush.linearGradient(
-                                colors = listOf(c.brand.p700, c.brand.p800),
-                                start = Offset.Zero,
-                                end = Offset.Infinite
-                            )
+                            val topBrush = remember(rp) {
+                                Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to rp.surfaceTopLeft,
+                                        0.52f to rp.surfaceMid,
+                                        1.0f to rp.surfaceBottomRight
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset.Infinite
+                                )
+                            }
+                            val stubBrush = remember(rp) {
+                                Brush.linearGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to rp.stubTop,
+                                        1.0f to rp.stubBottom
+                                    ),
+                                    start = Offset.Zero,
+                                    end = Offset.Infinite
+                                )
+                            }
 
                             if (!isOverBudget) {
-                                // Intact ticket: perforation line IS the progress bar, edge-to-edge connecting notches
+                                // Intact Digital Receipt: dual-layer soft ambient shadow + paper sheen + edge thickness + refined perforation seam
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .shadow(
+                                            elevation = 12.dp,
+                                            shape = intactShape,
+                                            clip = false,
+                                            ambientColor = rp.shadowAmbient,
+                                            spotColor = rp.shadowAmbient
+                                        )
+                                        .shadow(
+                                            elevation = 4.dp,
+                                            shape = intactShape,
+                                            clip = false,
+                                            ambientColor = rp.shadowNear,
+                                            spotColor = rp.shadowNear
+                                        )
                                         .clip(intactShape)
+                                        .background(topBrush)
+                                        .drawWithContent {
+                                            // Subtle matte top-left sheen (zero noise, zero harsh blotches)
+                                            drawRect(
+                                                brush = Brush.radialGradient(
+                                                    colors = listOf(
+                                                        rp.sheenColor.copy(alpha = if (c.isDark) 0.10f else 0.15f),
+                                                        Color.Transparent
+                                                    ),
+                                                    center = Offset(size.width * 0.16f, size.height * 0.10f),
+                                                    radius = size.width * 0.82f
+                                                )
+                                            )
+                                            drawContent()
+                                            // Delicate top highlight rim & bottom edge thickness shade
+                                            drawLine(
+                                                color = rp.topHighlight,
+                                                start = Offset(18.dp.toPx(), 0.75.dp.toPx()),
+                                                end = Offset(size.width - 18.dp.toPx(), 0.75.dp.toPx()),
+                                                strokeWidth = 1.2.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                            drawLine(
+                                                color = rp.bottomShade,
+                                                start = Offset(18.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                                end = Offset(size.width - 18.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                                strokeWidth = 1.5.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                            // Fine hairline contour tracing the entire notched receipt silhouette
+                                            val outline = intactShape.createOutline(size, layoutDirection, this)
+                                            drawOutline(
+                                                outline = outline,
+                                                color = rp.edgeStroke,
+                                                style = Stroke(width = 0.9.dp.toPx())
+                                            )
+                                        }
                                 ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(topBrush)
-                                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.Bottom
-                                    ) {
-                                        Text(
-                                            (if (remaining < 0) "-" else "") + formatMoney(kotlin.math.abs(remaining)),
-                                            fontSize = 28.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            "剩 $daysLeft 天 · ${formatMoney(dailyAllow)}/天",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color.White.copy(alpha = 0.88f),
-                                            modifier = Modifier.padding(bottom = 3.dp)
-                                        )
-                                    }
+                                    ReceiptUpperContent(rp, viewYear, viewMonth, isOverBudget, remaining, daysLeft, dailyAllow, showDailyAllow = true)
 
-                                    // Edge-to-edge perforation progress seam connecting left & right notches
+                                    // Edge-to-edge perforation progress seam connecting left & right semicircle notches
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(12.dp)
+                                            .height(10.dp)
                                             .onGloballyPositioned { coords ->
                                                 val b = coords.boundsInParent()
                                                 ticketNotchY = b.top + b.height / 2f
@@ -861,81 +906,90 @@ fun SimpleLedgerApp(
                                     ) {
                                         Canvas(modifier = Modifier.fillMaxSize()) {
                                             val cy = size.height / 2f
-                                            drawRect(brush = topBrush, topLeft = Offset.Zero, size = androidx.compose.ui.geometry.Size(size.width, cy))
-                                            drawRect(brush = stubBrush, topLeft = Offset(0f, cy), size = androidx.compose.ui.geometry.Size(size.width, size.height - cy))
-                                            // Soft dashed remaining track edge-to-edge
-                                            drawLine(
-                                                color = Color.White.copy(alpha = 0.38f),
-                                                start = Offset(0f, cy),
-                                                end = Offset(size.width, cy),
-                                                strokeWidth = 1.8.dp.toPx(),
-                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
+                                            val nr = 6.5.dp.toPx()
+                                            // Subtle tonal shift below the tear line for folded stub depth
+                                            drawRect(
+                                                brush = stubBrush,
+                                                topLeft = Offset(0f, cy),
+                                                size = androidx.compose.ui.geometry.Size(size.width, size.height - cy)
                                             )
-                                            // Crisp solid white used progress line from left notch toward right notch
-                                            val solidEnd = size.width * pct.coerceIn(0f, 1f)
-                                            if (solidEnd > 1f) {
+                                            // Refined dashed perforation track (edge-to-edge between notches)
+                                            drawLine(
+                                                color = rp.dashColor,
+                                                start = Offset(nr * 0.85f, cy),
+                                                end = Offset(size.width - nr * 0.85f, cy),
+                                                strokeWidth = 1.2.dp.toPx(),
+                                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 7f), 0f)
+                                            )
+                                            // Crisp subtle progress fill along the perforation seam
+                                            val usableW = (size.width - nr * 1.7f).coerceAtLeast(1f)
+                                            val solidEnd = nr * 0.85f + usableW * pct.coerceIn(0f, 1f)
+                                            if (pct > 0.005f) {
                                                 drawLine(
-                                                    color = Color.White,
-                                                    start = Offset(0f, cy),
+                                                    color = rp.progressColor,
+                                                    start = Offset(nr * 0.85f, cy),
                                                     end = Offset(solidEnd, cy),
-                                                    strokeWidth = 3.dp.toPx(),
+                                                    strokeWidth = 2.2.dp.toPx(),
                                                     cap = StrokeCap.Round
                                                 )
                                             }
+                                            // Micro cut-edge inner rim highlight/shadow hugging left & right notches
+                                            drawArc(
+                                                color = rp.notchRimShadow,
+                                                startAngle = -85f,
+                                                sweepAngle = 85f,
+                                                useCenter = false,
+                                                topLeft = Offset(-nr - 0.5.dp.toPx(), cy - nr - 0.5.dp.toPx()),
+                                                size = androidx.compose.ui.geometry.Size((nr + 0.5.dp.toPx()) * 2f, (nr + 0.5.dp.toPx()) * 2f),
+                                                style = Stroke(width = 1.dp.toPx())
+                                            )
+                                            drawArc(
+                                                color = rp.notchRimHighlight,
+                                                startAngle = 0f,
+                                                sweepAngle = 85f,
+                                                useCenter = false,
+                                                topLeft = Offset(-nr - 0.5.dp.toPx(), cy - nr - 0.5.dp.toPx()),
+                                                size = androidx.compose.ui.geometry.Size((nr + 0.5.dp.toPx()) * 2f, (nr + 0.5.dp.toPx()) * 2f),
+                                                style = Stroke(width = 1.dp.toPx())
+                                            )
+                                            drawArc(
+                                                color = rp.notchRimShadow,
+                                                startAngle = 180f,
+                                                sweepAngle = 85f,
+                                                useCenter = false,
+                                                topLeft = Offset(size.width - nr - 0.5.dp.toPx(), cy - nr - 0.5.dp.toPx()),
+                                                size = androidx.compose.ui.geometry.Size((nr + 0.5.dp.toPx()) * 2f, (nr + 0.5.dp.toPx()) * 2f),
+                                                style = Stroke(width = 1.dp.toPx())
+                                            )
+                                            drawArc(
+                                                color = rp.notchRimHighlight,
+                                                startAngle = 95f,
+                                                sweepAngle = 85f,
+                                                useCenter = false,
+                                                topLeft = Offset(size.width - nr - 0.5.dp.toPx(), cy - nr - 0.5.dp.toPx()),
+                                                size = androidx.compose.ui.geometry.Size((nr + 0.5.dp.toPx()) * 2f, (nr + 0.5.dp.toPx()) * 2f),
+                                                style = Stroke(width = 1.dp.toPx())
+                                            )
                                         }
                                     }
 
-                                    Column(
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .background(stubBrush)
-                                            .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 13.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.Bottom
-                                        ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                                Column {
-                                                    Text("本月支出", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                    Text(formatMoney(expenseSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                                }
-                                                Column {
-                                                    Text("本月收入", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                    Text(formatMoney(incomeSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                                }
-                                            }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text("本月结余", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                Text(
-                                                    (if (balance < 0) "-" else "+") + formatMoney(kotlin.math.abs(balance)),
-                                                    fontSize = 18.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = Color.White
-                                                )
-                                            }
-                                        }
-                                        if (state.carryoverMode != "none") {
-                                            val totalCarry = if (state.carryoverMode == "positive") maxOf(0.0, prevCarry + balance) else prevCarry + balance
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text("上月结转 ${(if (prevCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(prevCarry))}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.88f))
-                                                Text("累计结余 ${(if (totalCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(totalCarry))}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                            }
-                                        }
+                                        ReceiptLowerContent(rp, expenseSum, incomeSum, balance, state.carryoverMode, prevCarry, topPad = 7.dp)
                                     }
                                 }
                             } else {
-                                // Torn apart ticket (>=100%): upper & lower halves separate slightly; overspend bar sits inside the gap (150% = full)
+                                // Torn apart Digital Receipt (>=100%): upper & lower halves separate slightly with dual-layer soft shadows
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 6.dp, bottom = 2.dp),
+                                        .padding(top = 4.dp, bottom = 2.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .graphicsLayer {
@@ -943,25 +997,46 @@ fun SimpleLedgerApp(
                                                 rotationZ = topRot
                                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.05f, 1f)
                                             }
+                                            .shadow(
+                                                elevation = 10.dp,
+                                                shape = topShape,
+                                                clip = false,
+                                                ambientColor = rp.shadowAmbient,
+                                                spotColor = rp.shadowAmbient
+                                            )
+                                            .shadow(
+                                                elevation = 3.dp,
+                                                shape = topShape,
+                                                clip = false,
+                                                ambientColor = rp.shadowNear,
+                                                spotColor = rp.shadowNear
+                                            )
                                             .clip(topShape)
                                             .background(topBrush)
-                                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.Bottom
+                                            .drawWithContent {
+                                                drawRect(
+                                                    brush = Brush.radialGradient(
+                                                        colors = listOf(
+                                                            rp.sheenColor.copy(alpha = if (c.isDark) 0.10f else 0.15f),
+                                                            Color.Transparent
+                                                        ),
+                                                        center = Offset(size.width * 0.16f, size.height * 0.15f),
+                                                        radius = size.width * 0.80f
+                                                    )
+                                                )
+                                                drawContent()
+                                                drawLine(
+                                                    color = rp.topHighlight,
+                                                    start = Offset(18.dp.toPx(), 0.75.dp.toPx()),
+                                                    end = Offset(size.width - 18.dp.toPx(), 0.75.dp.toPx()),
+                                                    strokeWidth = 1.2.dp.toPx(),
+                                                    cap = StrokeCap.Round
+                                                )
+                                                val outline = topShape.createOutline(size, layoutDirection, this)
+                                                drawOutline(outline = outline, color = rp.edgeStroke, style = Stroke(width = 0.9.dp.toPx()))
+                                            }
                                     ) {
-                                        Text(
-                                            "-" + formatMoney(kotlin.math.abs(remaining)),
-                                            fontSize = 28.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            "剩 $daysLeft 天",
-                                            fontSize = 11.5.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = Color.White.copy(alpha = 0.88f),
-                                            modifier = Modifier.padding(bottom = 3.dp)
-                                        )
+                                        ReceiptUpperContent(rp, viewYear, viewMonth, isOverBudget, remaining, daysLeft, dailyAllow, showDailyAllow = false)
                                     }
 
                                     // Overspend bar inside the torn gap (distinct crimson/coral color, 150% total = full)
@@ -982,7 +1057,7 @@ fun SimpleLedgerApp(
                                         )
                                     }
 
-                                    Column(
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .graphicsLayer {
@@ -990,44 +1065,36 @@ fun SimpleLedgerApp(
                                                 rotationZ = stubRot
                                                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.95f, 0f)
                                             }
+                                            .shadow(
+                                                elevation = 9.dp,
+                                                shape = stubShape,
+                                                clip = false,
+                                                ambientColor = rp.shadowAmbient,
+                                                spotColor = rp.shadowAmbient
+                                            )
+                                            .shadow(
+                                                elevation = 3.dp,
+                                                shape = stubShape,
+                                                clip = false,
+                                                ambientColor = rp.shadowNear,
+                                                spotColor = rp.shadowNear
+                                            )
                                             .clip(stubShape)
                                             .background(stubBrush)
-                                            .padding(start = 18.dp, end = 18.dp, top = 11.dp, bottom = 13.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.Bottom
-                                        ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                                Column {
-                                                    Text("本月支出", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                    Text(formatMoney(expenseSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                                }
-                                                Column {
-                                                    Text("本月收入", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                    Text(formatMoney(incomeSum), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                                }
-                                            }
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text("本月结余", fontSize = 10.sp, color = Color.White.copy(alpha = 0.78f))
-                                                Text(
-                                                    (if (balance < 0) "-" else "+") + formatMoney(kotlin.math.abs(balance)),
-                                                    fontSize = 18.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = Color.White
+                                            .drawWithContent {
+                                                drawContent()
+                                                drawLine(
+                                                    color = rp.bottomShade,
+                                                    start = Offset(18.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                                    end = Offset(size.width - 18.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                                    strokeWidth = 1.5.dp.toPx(),
+                                                    cap = StrokeCap.Round
                                                 )
+                                                val outline = stubShape.createOutline(size, layoutDirection, this)
+                                                drawOutline(outline = outline, color = rp.edgeStroke, style = Stroke(width = 0.9.dp.toPx()))
                                             }
-                                        }
-                                        if (state.carryoverMode != "none") {
-                                            val totalCarry = if (state.carryoverMode == "positive") maxOf(0.0, prevCarry + balance) else prevCarry + balance
-                                            HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text("上月结转 ${(if (prevCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(prevCarry))}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.88f))
-                                                Text("累计结余 ${(if (totalCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(totalCarry))}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                            }
-                                        }
+                                    ) {
+                                        ReceiptLowerContent(rp, expenseSum, incomeSum, balance, state.carryoverMode, prevCarry, topPad = 9.dp)
                                     }
                                 }
                             }
@@ -1066,20 +1133,20 @@ fun SimpleLedgerApp(
                         item {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     color = c.cardBg,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .height(42.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(horizontal = 14.dp),
+                                            .padding(horizontal = 13.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                                     ) {
-                                        Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Search, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(17.dp))
                                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                             if (searchQuery.isEmpty()) {
                                                 Text("搜索备注、分类或方式", fontSize = 12.5.sp, color = c.textSecondary)
@@ -1115,14 +1182,14 @@ fun SimpleLedgerApp(
                                     Surface(
                                         onClick = { typeFilter = k },
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (active) c.textPrimary else c.cardBg
+                                        color = if (active) c.brand.p500.copy(alpha = if (c.isDark) 0.24f else 0.14f) else c.cardBg
                                     ) {
                                         Text(
                                             label,
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Medium,
-                                            color = if (active) c.cardBg else c.textSecondary,
-                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = if (active) (if (c.isDark) lerp(c.brand.p500, Color.White, 0.55f) else c.brand.p700) else c.textSecondary,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                                         )
                                     }
                                 }
@@ -1326,7 +1393,7 @@ fun SimpleLedgerApp(
                                                                             verticalAlignment = Alignment.CenterVertically,
                                                                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                                                                         ) {
-                                                                            CategoryIconTile(meta.iconKey, meta.color, customStrokes = meta.customIconStrokes)
+                                                                            CategoryIconTile(meta.iconKey, meta.color, size = 34.dp, iconSize = 17.dp, cornerRadius = 11.dp, customStrokes = meta.customIconStrokes)
                                                                             Column {
                                                                                 Text(tx.category, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = c.textPrimary)
                                                                                 Text(
@@ -1776,13 +1843,13 @@ fun SimpleLedgerApp(
                             } else 0f
                             Canvas(
                                 modifier = Modifier
-                                    .size(76.dp)
-                                    .offset(y = (-10).dp)
+                                    .size(68.dp)
+                                    .offset(y = (-9).dp)
                             ) {
                                 drawCircle(
                                     brush = Brush.radialGradient(
                                         colors = listOf(
-                                            c.brand.p500.copy(alpha = if (c.isDark) 0.46f else 0.34f),
+                                            c.brand.p500.copy(alpha = if (c.isDark) 0.42f else 0.30f),
                                             Color.Transparent
                                         ),
                                         radius = size.minDimension / 2f
@@ -1792,14 +1859,14 @@ fun SimpleLedgerApp(
                                     drawRoundRect(
                                         color = c.brand.p500.copy(alpha = pulseAlpha),
                                         topLeft = Offset(
-                                            (size.width - 54.dp.toPx() * pulseScale) / 2f,
-                                            (size.height - 54.dp.toPx() * pulseScale) / 2f
+                                            (size.width - 48.dp.toPx() * pulseScale) / 2f,
+                                            (size.height - 48.dp.toPx() * pulseScale) / 2f
                                         ),
                                         size = androidx.compose.ui.geometry.Size(
-                                            54.dp.toPx() * pulseScale,
-                                            54.dp.toPx() * pulseScale
+                                            48.dp.toPx() * pulseScale,
+                                            48.dp.toPx() * pulseScale
                                         ),
-                                        cornerRadius = CornerRadius(19.dp.toPx() * pulseScale, 19.dp.toPx() * pulseScale),
+                                        cornerRadius = CornerRadius(16.dp.toPx() * pulseScale, 16.dp.toPx() * pulseScale),
                                         style = Stroke(width = 2.dp.toPx())
                                     )
                                 }
@@ -1810,17 +1877,17 @@ fun SimpleLedgerApp(
                                     ocrPrefill = null
                                     showTxSheet = true
                                 },
-                                shape = RoundedCornerShape(19.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = c.brand.p600,
                                 shadowElevation = 0.dp,
                                 modifier = Modifier
-                                    .size(54.dp)
+                                    .size(48.dp)
                                     .onGloballyPositioned { coords ->
                                         onGuideTarget("plus", coords)
                                     }
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.Add, contentDescription = "记一笔", tint = Color.White, modifier = Modifier.size(28.dp))
+                                    Icon(Icons.Outlined.Add, contentDescription = "记一笔", tint = Color.White, modifier = Modifier.size(24.dp))
                                 }
                             }
                         }
@@ -2106,6 +2173,126 @@ private fun NavTabItem(
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
             color = if (active) activeTint else c.textSecondary
         )
+    }
+}
+
+@Composable
+private fun ReceiptUpperContent(
+    rp: ReceiptPalette,
+    viewYear: Int,
+    viewMonth: Int,
+    isOverBudget: Boolean,
+    remaining: Double,
+    daysLeft: Int,
+    dailyAllow: Double,
+    showDailyAllow: Boolean
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.ReceiptLong,
+                    contentDescription = null,
+                    tint = rp.textSecondary,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    "${viewYear}年${viewMonth + 1}月",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = rp.textSecondary
+                )
+            }
+            Text(
+                if (isOverBudget) "已超支" else "剩余预算",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = rp.textSecondary
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Text(
+                (if (isOverBudget || remaining < 0) "-" else "") + formatMoney(kotlin.math.abs(remaining)),
+                fontSize = 26.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = rp.textPrimary
+            )
+            Text(
+                if (showDailyAllow) "剩 $daysLeft 天 · ${formatMoney(dailyAllow)}/天" else "剩 $daysLeft 天",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = rp.textSecondary,
+                modifier = Modifier.padding(bottom = 3.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReceiptLowerContent(
+    rp: ReceiptPalette,
+    expenseSum: Double,
+    incomeSum: Double,
+    balance: Double,
+    carryoverMode: String,
+    prevCarry: Double,
+    topPad: androidx.compose.ui.unit.Dp
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, top = topPad, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column {
+                    Text("本月支出", fontSize = 10.sp, color = rp.textSecondary)
+                    Text(formatMoney(expenseSum), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = rp.textPrimary)
+                }
+                Column {
+                    Text("本月收入", fontSize = 10.sp, color = rp.textSecondary)
+                    Text(formatMoney(incomeSum), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = rp.textPrimary)
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("本月结余", fontSize = 10.sp, color = rp.textSecondary)
+                Text(
+                    (if (balance < 0) "-" else "+") + formatMoney(kotlin.math.abs(balance)),
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = rp.textPrimary
+                )
+            }
+        }
+        if (carryoverMode != "none") {
+            val totalCarry = if (carryoverMode == "positive") maxOf(0.0, prevCarry + balance) else prevCarry + balance
+            HorizontalDivider(color = rp.edgeStroke.copy(alpha = 0.85f))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("上月结转 ${(if (prevCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(prevCarry))}", fontSize = 10.5.sp, color = rp.textSecondary)
+                Text("累计结余 ${(if (totalCarry >= 0) "+" else "-")}${formatMoney(kotlin.math.abs(totalCarry))}", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = rp.textPrimary)
+            }
+        }
     }
 }
 
